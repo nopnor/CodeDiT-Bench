@@ -11,10 +11,11 @@ from __future__ import annotations
 import base64
 import mimetypes
 import os
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
@@ -87,6 +88,7 @@ class MiniMaxH3Client:
         aspect_ratio: str = "16:9",
         seed: int | None = 42,
         num_inference_steps: int | None = None,
+        on_submitted: Callable[[str], None] | None = None,
     ) -> GenerationResult:
         t0 = time.time()
         payload: dict[str, Any] = {
@@ -113,8 +115,11 @@ class MiniMaxH3Client:
                 raise RuntimeError(f"POST /v1/videos failed ({resp.status_code}): {resp.text}")
             created = resp.json()
             job_id = created["id"]
+            if on_submitted is not None:
+                on_submitted(job_id)
 
             status_obj = created
+            last_hb = t0
             while True:
                 elapsed = time.time() - t0
                 if elapsed > self.timeout_s:
@@ -127,6 +132,10 @@ class MiniMaxH3Client:
                     break
                 if st in ("failed", "error", "cancelled"):
                     raise RuntimeError(f"H3 job {job_id} failed: {status_obj.get('error') or status_obj}")
+                now = time.time()
+                if now - last_hb >= 20.0:
+                    print(f"[dit-tool] generating ({task}, status={st}, elapsed={int(elapsed)}s)...", file=sys.stderr, flush=True)
+                    last_hb = now
                 time.sleep(self.poll_interval_s)
 
             with client.stream("GET", f"{self.base_url}/v1/videos/{job_id}/content") as dl:

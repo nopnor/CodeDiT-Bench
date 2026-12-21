@@ -155,15 +155,23 @@ def run_rsi_loop(
             gate_rep = None
 
             for attempt in range(max_gate_retries + 1):
-                proposal = propose_candidate(
-                    archive=archive,
-                    parent_id=parent_id,
-                    candidate_id=cand_id,
-                    output_harness_dir=cand_harness_dir,
-                    prior_gate_violations=prior_violations,
-                    model=proposer_model or agent_model,
-                    proposer_fn=proposer_fn,
-                )
+                try:
+                    proposal = propose_candidate(
+                        archive=archive,
+                        parent_id=parent_id,
+                        candidate_id=cand_id,
+                        output_harness_dir=cand_harness_dir,
+                        prior_gate_violations=prior_violations,
+                        model=proposer_model or agent_model,
+                        proposer_fn=proposer_fn,
+                    )
+                except Exception as exc:
+                    print(
+                        f"[rsi.loop] Proposer failed for {cand_id} (attempt {attempt + 1}/{max_gate_retries + 1}): {exc}",
+                        flush=True,
+                    )
+                    prior_violations = [f"proposer_runtime_error: {exc}"]
+                    continue
                 gate_rep = audit_candidate_harness(
                     cand_harness_dir,
                     manifest_paths=all_manifests_for_gate,
@@ -178,17 +186,21 @@ def run_rsi_loop(
                 )
                 prior_violations = list(gate_rep.violations)
 
-            assert gate_rep is not None
-            if not gate_rep.passed:
+            if gate_rep is None or not gate_rep.passed:
+                gate_dict = (
+                    gate_rep.to_dict()
+                    if gate_rep is not None
+                    else {"passed": False, "violations": prior_violations or ["proposer_failed"], "warnings": []}
+                )
                 rej_entry = archive.record_candidate(
                     candidate_id=cand_id,
                     parent_id=parent_id,
                     harness_dir=cand_harness_dir,
                     proposal=proposal,
-                    gate_report=gate_rep.to_dict(),
+                    gate_report=gate_dict,
                     eval_report=None,
                     expected_records=expected_dev_records,
-                    status="rejected_by_critic_gate",
+                    status="rejected_by_critic_gate" if gate_rep is not None else "proposer_failed",
                     promote_if_better=False,
                 )
                 history.append(rej_entry)

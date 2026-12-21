@@ -245,6 +245,7 @@ def _record_and_print(entry: LedgerEntry, extra: dict | None = None) -> None:
 
 def cmd_health(args: argparse.Namespace) -> None:
     endpoints: dict = {}
+    blind = is_agent_session()
     for name, url in [
         ("fl2va", args.fl2va_url),
         ("ref2va", args.ref2va_url),
@@ -254,13 +255,37 @@ def cmd_health(args: argparse.Namespace) -> None:
             continue
         try:
             res = MiniMaxH3Client(url).health()
-            endpoints[name] = {"url": url, "status": "ok", "detail": res}
+            item: dict = {"status": "ok"}
+            if not blind:
+                item["url"] = url
+                item["detail"] = res
+            endpoints[name] = item
         except Exception as exc:
-            endpoints[name] = {"url": url, "status": "error", "error": str(exc)}
+            item = {"status": "error"}
+            if not blind:
+                item["url"] = url
+                item["error"] = str(exc)
+            endpoints[name] = item
     report: dict = {"endpoints": endpoints}
-    if not is_agent_session():
+    if not blind:
         report["allowed_tools"] = os.environ.get("C2V_ALLOWED_TOOLS", "all")
     print(json.dumps(report, ensure_ascii=False, indent=2))
+
+
+def _on_job_submitted(tool: str, params: dict, inputs: list[str] | None = None):
+    def _cb(job_id: str) -> None:
+        append_entry(
+            get_ledger_path(),
+            LedgerEntry(
+                tool=tool,
+                status="submitted",
+                wall_time_s=0.0,
+                input_paths=list(inputs or []),
+                params=params,
+                job_id=job_id,
+            ),
+        )
+    return _cb
 
 
 def cmd_t2v(args: argparse.Namespace) -> None:
@@ -276,6 +301,7 @@ def cmd_t2v(args: argparse.Namespace) -> None:
             )
         )
         sys.exit(1)
+    params = {"duration": args.duration, "short_edge": args.short_edge, "aspect_ratio": args.aspect_ratio, "seed": args.seed}
     try:
         client = MiniMaxH3Client(args.fl2va_url)
         res = client.generate(
@@ -288,6 +314,7 @@ def cmd_t2v(args: argparse.Namespace) -> None:
             aspect_ratio=args.aspect_ratio,
             seed=args.seed,
             num_inference_steps=args.steps,
+            on_submitted=_on_job_submitted("t2v", params),
         )
         gpu_s, usd, basis = compute_dit_cost_with_basis(res.inference_time_s, res.wall_time_s, DEFAULT_NUM_GPUS)
         frames_gen = _probe_frames_safe(res.output_path, res.duration_s)
@@ -306,10 +333,13 @@ def cmd_t2v(args: argparse.Namespace) -> None:
                 frames_generated=frames_gen,
                 resolution=res.resolution,
                 output_path=res.output_path,
-                params={"duration": args.duration, "short_edge": args.short_edge, "aspect_ratio": args.aspect_ratio, "seed": args.seed},
+                params=params,
                 job_id=res.job_id,
             )
         )
+    except KeyboardInterrupt:
+        _record_and_print(LedgerEntry(tool="t2v", status="interrupted", wall_time_s=round(time.time() - t0, 3), params=params, error="KeyboardInterrupt"))
+        sys.exit(130)
     except Exception as exc:
         _record_and_print(LedgerEntry(tool="t2v", status="error", wall_time_s=round(time.time() - t0, 3), error=str(exc)))
         sys.exit(1)
@@ -352,6 +382,7 @@ def cmd_i2v_or_fl2v(args: argparse.Namespace, mode: str) -> None:
         if not conditions:
             raise ValueError("At least one keyframe image must be provided.")
 
+        params = {"duration": args.duration, "short_edge": args.short_edge, "aspect_ratio": args.aspect_ratio, "seed": args.seed}
         client = MiniMaxH3Client(args.fl2va_url)
         res = client.generate(
             task="fl2va",
@@ -363,6 +394,7 @@ def cmd_i2v_or_fl2v(args: argparse.Namespace, mode: str) -> None:
             aspect_ratio=args.aspect_ratio,
             seed=args.seed,
             num_inference_steps=args.steps,
+            on_submitted=_on_job_submitted(mode, params, inputs),
         )
         gpu_s, usd, basis = compute_dit_cost_with_basis(res.inference_time_s, res.wall_time_s, DEFAULT_NUM_GPUS)
         frames_gen = _probe_frames_safe(res.output_path, res.duration_s)
@@ -382,10 +414,13 @@ def cmd_i2v_or_fl2v(args: argparse.Namespace, mode: str) -> None:
                 resolution=res.resolution,
                 output_path=res.output_path,
                 input_paths=inputs,
-                params={"duration": args.duration, "short_edge": args.short_edge, "aspect_ratio": args.aspect_ratio, "seed": args.seed},
+                params=params,
                 job_id=res.job_id,
             )
         )
+    except KeyboardInterrupt:
+        _record_and_print(LedgerEntry(tool=mode, status="interrupted", wall_time_s=round(time.time() - t0, 3), input_paths=inputs, error="KeyboardInterrupt"))
+        sys.exit(130)
     except Exception as exc:
         _record_and_print(
             LedgerEntry(tool=mode, status="error", wall_time_s=round(time.time() - t0, 3), input_paths=inputs, error=str(exc))
@@ -414,6 +449,7 @@ def cmd_ref2v(args: argparse.Namespace) -> None:
             inputs.append(str(Path(ap).expanduser().resolve()))
             conditions.append({"type": "audio", "uri": path_or_url_to_uri(ap), "role": "reference"})
 
+        params = {"duration": args.duration, "short_edge": args.short_edge, "aspect_ratio": args.aspect_ratio, "seed": args.seed}
         client = MiniMaxH3Client(args.ref2va_url)
         res = client.generate(
             task="ref2va",
@@ -425,6 +461,7 @@ def cmd_ref2v(args: argparse.Namespace) -> None:
             aspect_ratio=args.aspect_ratio,
             seed=args.seed,
             num_inference_steps=args.steps,
+            on_submitted=_on_job_submitted("ref2v", params, inputs),
         )
         gpu_s, usd, basis = compute_dit_cost_with_basis(res.inference_time_s, res.wall_time_s, DEFAULT_NUM_GPUS)
         frames_gen = _probe_frames_safe(res.output_path, res.duration_s)
@@ -444,10 +481,13 @@ def cmd_ref2v(args: argparse.Namespace) -> None:
                 resolution=res.resolution,
                 output_path=res.output_path,
                 input_paths=inputs,
-                params={"duration": args.duration, "short_edge": args.short_edge, "aspect_ratio": args.aspect_ratio, "seed": args.seed},
+                params=params,
                 job_id=res.job_id,
             )
         )
+    except KeyboardInterrupt:
+        _record_and_print(LedgerEntry(tool="ref2v", status="interrupted", wall_time_s=round(time.time() - t0, 3), input_paths=inputs, error="KeyboardInterrupt"))
+        sys.exit(130)
     except Exception as exc:
         _record_and_print(
             LedgerEntry(tool="ref2v", status="error", wall_time_s=round(time.time() - t0, 3), input_paths=inputs, error=str(exc))

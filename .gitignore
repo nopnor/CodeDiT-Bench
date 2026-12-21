@@ -11,6 +11,7 @@ runs/
 reports/
 submissions/
 rsi_archive/
+rsi_archive*/
 audit/diag_validation/submissions/
 *.mp4
 !docs/h3_samples/*.mp4

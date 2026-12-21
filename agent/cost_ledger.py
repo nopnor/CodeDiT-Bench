@@ -194,15 +194,26 @@ def summarize_ledger(
     default_fps: float = 24.0,
 ) -> dict[str, Any]:
     entries = read_entries(ledger_path)
-    dit_entries = [e for e in entries if e.get("tool") in DIT_TOOLS]
+    # Deduplicate "submitted" marker entries when a terminal ("ok"/"error"/"interrupted") record exists for the same job_id.
+    terminal_job_ids = {
+        e.get("job_id")
+        for e in entries
+        if e.get("job_id") and e.get("status") in ("ok", "error", "interrupted")
+    }
+    effective_entries = [
+        e
+        for e in entries
+        if not (e.get("status") == "submitted" and e.get("job_id") in terminal_job_ids)
+    ]
+    dit_entries = [e for e in effective_entries if e.get("tool") in DIT_TOOLS]
     dit_ok = [e for e in dit_entries if e.get("status") == "ok"]
     dit_blocked = [e for e in dit_entries if e.get("status") == "blocked"]
-    dit_failed = [e for e in dit_entries if e.get("status") == "error"]
+    dit_failed = [e for e in dit_entries if e.get("status") in ("error", "interrupted")]
 
     by_tool: dict[str, int] = {}
     cost_basis_counts: dict[str, int] = {}
     dit_frames_total = 0
-    for e in entries:
+    for e in effective_entries:
         t = e.get("tool", "unknown")
         by_tool[t] = by_tool.get(t, 0) + 1
     for e in dit_ok:
@@ -219,7 +230,7 @@ def summarize_ledger(
     total_dit_usd = round(sum(float(e.get("estimated_usd") or 0.0) for e in dit_entries), 6)
 
     return {
-        "total_tool_calls": len(entries),
+        "total_tool_calls": len(effective_entries),
         "calls_by_tool": by_tool,
         "dit_calls_total": len(dit_entries),
         "dit_calls_ok": len(dit_ok),
@@ -230,6 +241,6 @@ def summarize_ledger(
         "dit_gpu_seconds": total_dit_gpu_s,
         "dit_estimated_usd": total_dit_usd,
         "dit_cost_basis_counts": cost_basis_counts,
-        "inferred_workflow": classify_workflow(entries, code_files_created=code_files_created),
+        "inferred_workflow": classify_workflow(effective_entries, code_files_created=code_files_created),
         "dit_outputs": [e.get("output_path") for e in dit_ok if e.get("output_path")],
     }

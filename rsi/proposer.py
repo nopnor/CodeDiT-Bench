@@ -92,18 +92,20 @@ Allowed deliverables inside `{output_harness_dir}`:
    - `"hypothesis"`: concrete falsifiable hypothesis explaining what root cause you saw in traces/images and why this harness change fixes it
    - `"changes_summary"`: concise bullet summary of what changed from `{parent_id}`
    - `"expected_impact"`: expected shift in metrics/axes
-2. `AGENTS_APPEND.md` (optional, <= 12,000 chars): concise, high-leverage workflow routing, visual self-verification, or tool-use guidelines appended to the executor's `AGENTS.md`.
-3. `skills/` (optional): modular reusable skill markdown files (e.g., `skills/hybrid_compositing.md`, `skills/physics_proxy.md`).
-4. `lib/` (optional): general-purpose, syntax-clean Python utility modules (e.g., `lib/compositing.py`, `lib/video_checks.py`) that the executor can import.
+2. `AGENTS_APPEND.md` (optional, <= 12,000 chars): concise, high-leverage **task-pattern routing table** (mapping request characteristics to the right workflow & matching skill file), plus global verification/edit discipline appended to the executor's `AGENTS.md`.
+3. `skills/` (optional, STRONGLY ENCOURAGED): modular **task-pattern-specific** skill markdown files targeting distinct capability families observed in the failures (e.g., `skills/photoreal_physics_proxy.md` for quantitative physics in photoreal scenes via code/3D proxy -> `dit-tool ref2v`, `skills/photoreal_hud_compositing.md` for real footage + crisp HUD overlays, `skills/keyframe_locked_morph.md` for start/end locked transitions via `dit-tool fl2v`, `skills/local_edit_preservation.md` for multi-turn zero-drift edits, `skills/cad_typography_precision.md` for pure deterministic graphics/kinematics/OCR).
+4. `lib/` (optional): general-purpose, syntax-clean, pure-local Python utility modules (e.g., `lib/compositing.py`, `lib/precision_checks.py`, `lib/review_images.py`) that the executor can import.
 
 ## Strict Anti-Overfitting, Anti-Leakage & Immutable-Tools Rules (Enforced by Gatekeeper Critic)
-- NEVER mention specific benchmark task IDs (like `R1_01`, `R3c_01`) or copy verbatim task prompts into `AGENTS_APPEND.md`, `skills/`, or `lib/`.
+- Distinguish **single-task overfitting (FORBIDDEN)** from **task-pattern/paradigm-specific skills (ENCOURAGED)**:
+  - NEVER mention specific benchmark task IDs (like `R1_01`, `R3c_01`) or copy verbatim task prompts into `AGENTS_APPEND.md`, `skills/`, or `lib/`.
+  - DO design reusable, generalizable skills per task pattern / failure mode (e.g., photoreal physical simulation, HUD overlay compositing, multi-turn local preservation, precision kinematics/OCR) and route to them via `AGENTS_APPEND.md`.
 - NEVER reference benchmark internals (`tasks/`, `eval/`, `schema/`, `rsi_archive/`, `physics_ref`).
 - NEVER modify, reinstall, wrap, or bypass the underlying benchmark tools (Blender, `dit-tool`, H3 endpoints `/v1/videos` or `/v1/inpaint`, or external cloud APIs). All generative calls MUST go through the fixed `dit-tool` CLI; `lib/*.py` must be pure local utilities (no network/HTTP imports).
 - NEVER modify or inspect controller environment variables (`C2V_LEDGER_PATH`, `CODEX_HOME`, `C2V_ALLOWED_TOOLS`, `C2V_H3_*`).
-- Every improvement MUST be a generalizable engineering capability (routing decision rule, reusable local helper library, self-verification checklist, or anti-drift edit discipline).
+- Every improvement MUST be a generalizable engineering capability (task-pattern routing & specialized skills, reusable local helper library, self-verification checklist, or anti-drift edit discipline).
 
-Inspect the parent's `rsi_summary.json`, inspect the raw traces and failure images, diagnose the single highest-leverage failure pattern, and write `{candidate_id}` cleanly into `{output_harness_dir}`.
+Inspect the parent's `rsi_summary.json`, inspect the raw traces and failure images across ALL weak tasks, identify the highest-leverage bottleneck(s) (including workflow routing mismatches such as pure CG on photoreal tasks or missing local preservation on edit turns), and write `{candidate_id}` cleanly into `{output_harness_dir}`.
 """
 
 
@@ -115,6 +117,7 @@ def _default_codex_proposer(
     prompt: str,
     archive_root: Path,
     output_harness_dir: Path,
+    candidate_id: str = "candidate",
     model: str | None = None,
     timeout_s: int = 600,
     visual_attachments: list[Path] | None = None,
@@ -122,7 +125,7 @@ def _default_codex_proposer(
     """Run an isolated Codex CLI proposer session with read-only access to dev archive."""
     output_harness_dir.mkdir(parents=True, exist_ok=True)
     isolated_home = prepare_isolated_codex_home(enable_blender_mcp=False)
-    log_dir = output_harness_dir.parent / "_proposer_logs"
+    log_dir = archive_root / "_proposer_logs" / candidate_id
     log_dir.mkdir(parents=True, exist_ok=True)
     events_path = log_dir / "proposer_events.jsonl"
     last_msg_path = log_dir / "proposer_last_message.txt"
@@ -140,7 +143,8 @@ def _default_codex_proposer(
     for img in (visual_attachments or [])[:4]:
         if img.is_file():
             cmd.extend(["-i", str(img)])
-    cmd.append(prompt)
+    # Pass prompt via stdin ('-') so clap's `-i <IMAGE>...` never swallows the prompt string.
+    cmd.append("-")
 
     base_path = os.environ.get("PATH", "/usr/bin:/bin")
     env = {"PATH": f"/opt/homebrew/bin:/usr/local/bin:{base_path}", "CODEX_HOME": str(isolated_home)}
@@ -168,6 +172,7 @@ def _default_codex_proposer(
                 cmd,
                 cwd=str(output_harness_dir),
                 env=env,
+                input=prompt,
                 stdout=fh,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -176,7 +181,8 @@ def _default_codex_proposer(
         if proc.stderr:
             (log_dir / "proposer_stderr.log").write_text(proc.stderr, encoding="utf-8")
         if proc.returncode != 0:
-            raise RuntimeError(f"Proposer Codex CLI exited with code {proc.returncode}")
+            err_tail = (proc.stderr or "")[-600:]
+            raise RuntimeError(f"Proposer Codex CLI exited with code {proc.returncode}: {err_tail}")
     finally:
         shutil.rmtree(isolated_home, ignore_errors=True)
 
@@ -236,12 +242,15 @@ def propose_candidate(
                 visual_attachments.append(p)
 
     fn = proposer_fn or _default_codex_proposer
-    proposal = fn(
-        prompt=prompt,
-        archive_root=archive.root,
-        output_harness_dir=output_harness_dir,
-        model=model,
-        timeout_s=timeout_s,
-        visual_attachments=visual_attachments,
-    )
+    kwargs: dict[str, Any] = {
+        "prompt": prompt,
+        "archive_root": archive.root,
+        "output_harness_dir": output_harness_dir,
+        "model": model,
+        "timeout_s": timeout_s,
+        "visual_attachments": visual_attachments,
+    }
+    if fn is _default_codex_proposer:
+        kwargs["candidate_id"] = candidate_id
+    proposal = fn(**kwargs)
     return proposal
