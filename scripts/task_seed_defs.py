@@ -542,7 +542,7 @@ T.append(task(
 
 T.append(task(
     "R3b_03", "R3_hybrid", "R3b_keyframe_interp",
-    axes(["keyframe_lock", "text_formula", "camera_trajectory"], ["photoreal_lighting", "material_refraction"], coup="keyframe", dur="8-10s", asset="ref_image"),
+    axes(["keyframe_lock", "text_formula", "camera_trajectory"], ["photoreal_lighting", "material_refraction"], coup="keyframe", dur="8-10s", asset="text_only"),
     "Centered architectural portal glide between two locked frames",
     one(
         "The opening frame is strictly centered on a sunlit classical oak library archway bearing a crisp brass lintel plaque reading 'ARCHIVE 04'. The camera glides smoothly forward through the doorway past warm wooden bookshelves and steps into a sunlit glass conservatory, ending strictly centered on an ornate octagonal fountain.",
@@ -561,7 +561,7 @@ T.append(task(
     ["keyframe_fidelity", "ocr_cer"], ["videoscore2"],
     ffa("Two full photoreal interiors (library + botanical conservatory) require massive 3D asset modeling in Pure Code.", "Pure DiT cannot lock exact start 'ARCHIVE 04' inscription and exact centered end framing simultaneously.", ["H2", "H4"]),
     (["H2", "H4"], ["C", "D"], "Keyframe-locked architectural framing + seamless DiT traversal."),
-    dur=8, fps=24, asset_ids=["A_img_start_blueprint", "A_img_end_logo_lock"],
+    dur=8, fps=24,
 ))
 
 T.append(task(
@@ -593,7 +593,7 @@ T.append(task(
 # =========================================================================
 T.append(task(
     "R3c_01", "R3_hybrid", "R3c_local_coupled_edit",
-    axes(["edit_locality", "text_formula", "geometry_kinematics"], ["fluid_fire_smoke", "photoreal_lighting", "clean_typography"], coup="local_strong", dur="5s", turns=2, asset="ref_image"),
+    axes(["edit_locality", "text_formula", "geometry_kinematics"], ["fluid_fire_smoke", "photoreal_lighting", "clean_typography"], coup="local_strong", dur="5s", turns=2, asset="text_only"),
     "Two-turn: change steam to cold blue mist and dial reading 9->11 bar on brass gauge",
     [
         {
@@ -632,7 +632,6 @@ T.append(task(
     ffa("Pure Code struggles with photoreal turbulent steam lighting.", "Pure DiT garbles gauge scale markings and drifts the entire brass/tile scene on Turn 2.", ["H3"]),
     (["H3"], ["D", "C"], "Local non-rigid steam/mist edit paired with rigid numeric dial update."),
     pres=["psnr_outside_mask", "ssim_outside_mask", "unintended_change_rate"], seam=["lighting_integration"], dur=5, fps=24,
-    asset_ids=["A_img_graduated_dial"],
 ))
 
 T.append(task(

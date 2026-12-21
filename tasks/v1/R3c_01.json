@@ -16,7 +16,7 @@
     "coupling_level": "local_strong",
     "duration_tier": "5s",
     "edit_turns": 2,
-    "asset_type": "ref_image"
+    "asset_type": "text_only"
   },
   "title": "Two-turn: change steam to cold blue mist and dial reading 9->11 bar on brass gauge",
   "video": {
@@ -194,8 +194,5 @@
       "C"
     ],
     "rationale": "Local non-rigid steam/mist edit paired with rigid numeric dial update."
-  },
-  "asset_ids": [
-    "A_img_graduated_dial"
-  ]
+  }
 }
