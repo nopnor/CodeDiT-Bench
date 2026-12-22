@@ -1,0 +1,334 @@
+{
+  "schema_version": "1.0",
+  "champion_id": "H3",
+  "candidates": [
+    {
+      "candidate_id": "H0_baseline",
+      "parent_id": null,
+      "timestamp": "2026-12-22T02:15:19",
+      "status": "promoted",
+      "promoted": true,
+      "proposal": {
+        "hypothesis": "Zero-prior H0 neutral baseline"
+      },
+      "gate_report": {
+        "passed": true,
+        "violations": [],
+        "warnings": []
+      },
+      "rank_key": [
+        true,
+        5,
+        0.0,
+        0.6,
+        -0.6,
+        0.318,
+        0.1653,
+        -0.19394,
+        -0.2
+      ],
+      "metrics": {
+        "coverage_ok": true,
+        "joint_pass_rate": 0.0,
+        "zero_violation_rate": 0.6,
+        "mean_violations": 0.6,
+        "mean_bottleneck_score": 0.318,
+        "mean_joint_or_track1": 0.1653,
+        "mean_dit_pixel_fraction": 0.1939,
+        "mean_dit_calls": 0.2
+      },
+      "bottleneck_counts": {
+        "presentation": 2,
+        "seam": 2,
+        "precision": 1
+      },
+      "violation_counts": {
+        "c1": 1,
+        "c3": 1,
+        "invalid_baseline": 1
+      },
+      "visual_failures": [
+        "H0_baseline/visual_failures/R3a_01_t1_H1.png",
+        "H0_baseline/visual_failures/R3a_01_t1_H1_roi.png",
+        "H0_baseline/visual_failures/R3b_01_t1_C.png",
+        "H0_baseline/visual_failures/R3b_01_t1_C_roi.png",
+        "H0_baseline/visual_failures/R3c_01_t1_C.png",
+        "H0_baseline/visual_failures/R3c_01_t1_C_roi.png",
+        "H0_baseline/visual_failures/R3c_01_t2_C.png",
+        "H0_baseline/visual_failures/R3c_01_t2_C_before_after.png",
+        "H0_baseline/visual_failures/R3c_01_t2_C_roi.png",
+        "H0_baseline/visual_failures/R3d_01_t1_C.png",
+        "H0_baseline/visual_failures/R3d_01_t1_C_roi.png"
+      ],
+      "harness_relpath": "H0_baseline/harness"
+    },
+    {
+      "candidate_id": "H1",
+      "parent_id": "H0_baseline",
+      "timestamp": "2026-12-22T03:32:26",
+      "status": "evaluated",
+      "promoted": false,
+      "proposal": {
+        "candidate_id": "H1",
+        "parent_id": "H0_baseline",
+        "target_bottleneck_axis": "presentation",
+        "hypothesis": "The dominant reproducible failure is workflow selection: the organic transition and instrument scene were drawn with flat shapes, while the physical scene remained visibly synthetic. Their presentation scores were 0.08, 0.36, and 0.20. The organic trace incorrectly treated available reference-conditioned generation as a reason to avoid generation, despite having enough information to construct conditioning frames. The instrument source loaded a supplied image without using its pixels and placed scale numerals across its label; the later requested needle rotation worsened readability despite a passing outside-mask preservation check. The physics source implemented a short accelerated segment followed by invented braking and a long hold, so correct acceleration in code did not establish correct visible motion. The existing generated footage plus deterministic HUD was comparatively strong, but only thumbnail review was used, and its exact duration was extended to display an endpoint timer. Routing photoreal requests through verified reference/keyframe conditioning, retaining deterministic precision layers, and reviewing native-resolution regions before delivery should raise presentation without sacrificing positions, text, or timing. This is falsified if comparable organic and instrument requests retain flat/vector appearance, or their presentation gains are offset by new precision/preservation violations. Seam scores are secondary evidence: one low seam score accompanied an explicit observation of no visible seam, and early HUD transcription disagreed with OCR. H1 therefore targets observable rendering and verification failures, not those ambiguous labels.",
+        "changes_summary": [
+          "Replace neutral-only guidance with a short task-pattern router and an explicit request-to-check contract.",
+          "Add endpoint-locked organic transition and photoreal physics proxy skills using only the fixed dit-tool CLI for generative work.",
+          "Add photoreal precision compositing and HUD skills that preserve exact graphics, reserve typography clearance, and check native-size integration.",
+          "Add local edit preservation discipline with immutable base frames, explicit edit masks, protected-region diffs, and repeated text checks.",
+          "Add a deterministic graphics/kinematics route so purely graphic requests do not incur unnecessary generation.",
+          "Provide pure-local Python helpers for linear-light masked blending, protected-pixel comparison, text box collisions, measured trajectories, frame sampling, and native-resolution review plates."
+        ],
+        "expected_impact": {
+          "primary": "On comparable organic and photoreal instrument requests, aim for at least +0.20 absolute presentation score over the parent, while retaining exact layout and text constraints.",
+          "secondary": "Improve native-scale compositing and readability; avoid introducing new preservation violations; make motion failures visible before expensive appearance work. Expected joint-pass improvement depends on all constraints passing, not merely a higher appearance score.",
+          "regression_guards": "Zero-violation rate should remain at least the parent's 0.60 and mean minimum-axis score should exceed 0.318. Check the existing successful typography and position constraints after every generative or encoding step.",
+          "cost_tradeoff": "Reference-conditioned generation will likely increase calls and latency relative to the parent's mean 0.2 calls. Use one planned conditioned candidate per relevant scene, reuse layers, and retry only against a diagnosed defect. No blanket generation quota.",
+          "validation_status": "Proposal and local helper behavior are checked locally; candidate video quality and metric changes remain unmeasured until execution."
+        }
+      },
+      "gate_report": {
+        "passed": true,
+        "violations": [],
+        "warnings": [],
+        "checked_files": [
+          "AGENTS_APPEND.md",
+          "lib/compositing.py",
+          "lib/precision_checks.py",
+          "lib/review_images.py",
+          "proposal.json",
+          "skills/cad_typography_precision.md",
+          "skills/keyframe_locked_morph.md",
+          "skills/local_edit_preservation.md",
+          "skills/photoreal_hud_compositing.md",
+          "skills/photoreal_physics_proxy.md",
+          "skills/photoreal_precision_compositing.md"
+        ],
+        "stats": {
+          "n_files": 11,
+          "n_python_files": 3,
+          "agents_append_chars": 5517
+        }
+      },
+      "rank_key": [
+        false,
+        4,
+        0.0,
+        0.25,
+        -1.0,
+        0.045,
+        0.01375,
+        -0.25,
+        -0.25
+      ],
+      "metrics": {
+        "coverage_ok": false,
+        "joint_pass_rate": 0.0,
+        "zero_violation_rate": 0.25,
+        "mean_violations": 1.0,
+        "mean_bottleneck_score": 0.045,
+        "mean_joint_or_track1": 0.01375,
+        "mean_dit_pixel_fraction": 0.25,
+        "mean_dit_calls": 0.25
+      },
+      "bottleneck_counts": {
+        "temporal": 2,
+        "presentation": 1,
+        "seam": 1
+      },
+      "violation_counts": {
+        "is_frozen_static": 2,
+        "c1": 1,
+        "invalid_baseline": 1
+      },
+      "visual_failures": [
+        "H1/visual_failures/R3b_01_t1_H4.png",
+        "H1/visual_failures/R3b_01_t1_H4_roi.png",
+        "H1/visual_failures/R3c_01_t1_C.png",
+        "H1/visual_failures/R3c_01_t1_C_roi.png",
+        "H1/visual_failures/R3c_01_t2_C.png",
+        "H1/visual_failures/R3c_01_t2_C_before_after.png",
+        "H1/visual_failures/R3c_01_t2_C_roi.png",
+        "H1/visual_failures/R3d_01_t1_C.png",
+        "H1/visual_failures/R3d_01_t1_C_roi.png"
+      ],
+      "harness_relpath": "H1/harness"
+    },
+    {
+      "candidate_id": "H2",
+      "parent_id": "H0_baseline",
+      "timestamp": "2026-12-22T05:04:33",
+      "status": "evaluated",
+      "promoted": false,
+      "proposal": {
+        "candidate_id": "H2",
+        "parent_id": "H0_baseline",
+        "target_bottleneck_axis": "presentation",
+        "hypothesis": "The parent repeatedly chose drawing primitives for photographic subjects and treated successful encoding plus small contact sheets as sufficient verification. The organic sequence uses outlined petal discs; the instrument loads a supplied dial but redraws its face, with overlapping text; the measured-motion scene changes supplied geometry and introduces a discontinuous, invented stopping phase. The photographic pour preserves readable telemetry but leaves material/motion and integration defects unresolved. The follow-up rebuilds the scene rather than enforcing protected regions. Routing appearance and exact controls to separate layers, requiring a native-size appearance preview and a decoded motion preview before committing to full rendering, and measuring final motion/preservation should improve presentation without sacrificing constraints. This is falsified if the candidate fails to exceed the parent's 0.318 mean bottleneck score and 0.1653 mean score while maintaining at least 0.60 zero-violation rate and full output coverage. The recent lineage's frozen outputs and interrupted generation motivate bounded checkpoints and explicit dynamic-region checks rather than simply adding more generation instructions.",
+        "changes_summary": [
+          "Replace neutral tool listing with request-pattern routing and three concrete checkpoints: contract, appearance plus motion preview, and final decoded review.",
+          "Add six reusable workflows for organic transitions, photographic instruments, footage/HUD, quantitative physics, local edits, and deterministic precision graphics.",
+          "Keep supplied assets in the actual render path; maintain shared coordinate/time maps and protect precise layers from appearance generation.",
+          "Add pure-local helpers for decoded-video review, native ROI crops, motion residuals, masked composition, and protected-pixel comparisons.",
+          "Require predeclared edit masks, protected text checks, and actual prior-output comparisons; retain a complete candidate while repairing defects.",
+          "Prevent frozen fallbacks, endpoint popping, unverified retiming, unsupported tool flags, and cancellation of healthy generation solely because it is slow."
+        ],
+        "expected_impact": "Primary expected gains are presentation and seam quality on photographic and organic scenes. Secondary gains are precision and preservation from actual asset reuse, calibrated motion checks, and masked edits. Full coverage and zero-violation rate are non-regression gates; dynamic-ROI review specifically guards against the recent temporal regression. Joint pass should improve only when all required axes are satisfied. Generation count may rise selectively, but no call-count or pixel-fraction quota is imposed. These are predictions, not measured H2 results."
+      },
+      "gate_report": {
+        "passed": true,
+        "violations": [],
+        "warnings": [],
+        "checked_files": [
+          "AGENTS_APPEND.md",
+          "lib/local_layers.py",
+          "lib/media_review.py",
+          "lib/precision_checks.py",
+          "proposal.json",
+          "skills/cad_typography_precision.md",
+          "skills/keyframe_locked_morph.md",
+          "skills/local_edit_preservation.md",
+          "skills/photoreal_hud_compositing.md",
+          "skills/photoreal_physics_proxy.md",
+          "skills/photoreal_precision_compositing.md"
+        ],
+        "stats": {
+          "n_files": 11,
+          "n_python_files": 3,
+          "agents_append_chars": 5597
+        }
+      },
+      "rank_key": [
+        false,
+        4,
+        0.0,
+        0.25,
+        -0.75,
+        0.45625,
+        0.00875,
+        -0.5,
+        -0.5
+      ],
+      "metrics": {
+        "coverage_ok": false,
+        "joint_pass_rate": 0.0,
+        "zero_violation_rate": 0.25,
+        "mean_violations": 0.75,
+        "mean_bottleneck_score": 0.45625,
+        "mean_joint_or_track1": 0.00875,
+        "mean_dit_pixel_fraction": 0.5,
+        "mean_dit_calls": 0.5
+      },
+      "bottleneck_counts": {
+        "precision": 2,
+        "seam": 2
+      },
+      "violation_counts": {
+        "c1": 2,
+        "invalid_baseline": 1
+      },
+      "visual_failures": [
+        "H2/visual_failures/R3a_01_t1_H1.png",
+        "H2/visual_failures/R3a_01_t1_H1_roi.png",
+        "H2/visual_failures/R3c_01_t1_H1.png",
+        "H2/visual_failures/R3c_01_t1_H1_roi.png",
+        "H2/visual_failures/R3c_01_t2_C.png",
+        "H2/visual_failures/R3c_01_t2_C_before_after.png",
+        "H2/visual_failures/R3c_01_t2_C_roi.png",
+        "H2/visual_failures/R3d_01_t1_C.png",
+        "H2/visual_failures/R3d_01_t1_C_roi.png"
+      ],
+      "harness_relpath": "H2/harness"
+    },
+    {
+      "candidate_id": "H3",
+      "parent_id": "H0_baseline",
+      "timestamp": "2026-12-22T06:02:38",
+      "status": "promoted",
+      "promoted": true,
+      "proposal": {
+        "candidate_id": "H3",
+        "parent_id": "H0_baseline",
+        "target_bottleneck_axis": "presentation",
+        "hypothesis": "The parent often selected a pure-code workflow for requests whose main success criterion was natural appearance, and it treated a valid encoded file or coarse contact sheet as sufficient review. The resulting flower transition starts as sparse marks and gains fully formed blossoms late; the physics scene uses an illustrative rig but does not visibly match a continuous measured trajectory; and the supplied dial video is effectively reconstructed, with the second-turn edit changing the needle before applying a localized effect. In the photoreal pour, generation supplies material and motion while deterministic composition handles exact telemetry, but frame inspection still leaves stream continuity and scale-integration defects. A task-pattern router that separates appearance generation, deterministic geometry, exact overlays, and protected local edits—then requires native-resolution temporal and protected-region checks—should raise presentation and seam scores while reducing precision and preservation violations. This is falsified if routed candidates continue to show late-detail popping, trajectory mismatch, or changes outside declared edit regions, or if presentation gains reduce zero-violation rate below the parent's 0.60.",
+        "changes_summary": [
+          "Add a request-pattern routing table for photoreal motion, endpoint-controlled morphs, quantitative physics, exact graphic animation, and localized edits.",
+          "Add five focused reusable workflows that separate generative appearance from deterministic geometry and typography.",
+          "Require contract-first planning, native-size ROI review at multiple times, trajectory checks, and protected-region comparison before delivery.",
+          "Keep every generative operation on the fixed dit-tool CLI and use local scripts only for deterministic rendering, compositing, and verification."
+        ],
+        "expected_impact": {
+          "primary": "Raise presentation and seam quality on appearance-heavy hybrid tasks by avoiding flat reconstruction of photographic or organic content and by checking integration at native size.",
+          "secondary": "Improve temporal and precision reliability through explicit trajectories, exact overlays, keyframe anchoring, and protected-region checks. Aim to maintain zero-violation rate at or above 0.60 while increasing mean minimum-axis score over 0.318.",
+          "falsification_checks": "Compare appearance at early, middle, and late frames; measure motion against declared constraints; OCR exact text; and compare pixels outside edit masks. These are predicted gains, not measured H3 results."
+        }
+      },
+      "gate_report": {
+        "passed": true,
+        "violations": [],
+        "warnings": [],
+        "checked_files": [
+          "AGENTS_APPEND.md",
+          "README.md",
+          "manifest.json",
+          "proposal.json",
+          "skills/cad_typography_precision.md",
+          "skills/keyframe_locked_morph.md",
+          "skills/local_edit_preservation.md",
+          "skills/photoreal_hud_compositing.md",
+          "skills/photoreal_physics_proxy.md",
+          "skills/quantitative_motion.md"
+        ],
+        "stats": {
+          "n_files": 10,
+          "n_python_files": 0,
+          "agents_append_chars": 3212
+        }
+      },
+      "rank_key": [
+        true,
+        5,
+        0.2,
+        0.4,
+        -0.8,
+        0.315,
+        0.16706,
+        -0.8,
+        -0.8
+      ],
+      "metrics": {
+        "coverage_ok": true,
+        "joint_pass_rate": 0.2,
+        "zero_violation_rate": 0.4,
+        "mean_violations": 0.8,
+        "mean_bottleneck_score": 0.315,
+        "mean_joint_or_track1": 0.16706,
+        "mean_dit_pixel_fraction": 0.8,
+        "mean_dit_calls": 0.8
+      },
+      "bottleneck_counts": {
+        "seam": 4,
+        "precision": 1
+      },
+      "violation_counts": {
+        "c1": 2,
+        "c3": 1,
+        "invalid_baseline": 1
+      },
+      "visual_failures": [
+        "H3/visual_failures/R3b_01_t1_H4.png",
+        "H3/visual_failures/R3b_01_t1_H4_roi.png",
+        "H3/visual_failures/R3c_01_t1_H1.png",
+        "H3/visual_failures/R3c_01_t1_H1_roi.png",
+        "H3/visual_failures/R3c_01_t2_C.png",
+        "H3/visual_failures/R3c_01_t2_C_before_after.png",
+        "H3/visual_failures/R3c_01_t2_C_roi.png",
+        "H3/visual_failures/R3d_01_t1_H2.png",
+        "H3/visual_failures/R3d_01_t1_H2_roi.png"
+      ],
+      "harness_relpath": "H3/harness"
+    }
+  ]
+}

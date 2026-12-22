@@ -57,7 +57,19 @@ python -m eval.run_eval \
 # 4. Run Meta-Harness RSI outer loop (Dev/Seed funnel -> Gatekeeper Critic -> Promote)
 python -m rsi.loop \
   --archive-dir rsi_archive \
-  --dev-tasks tasks/seed \
+  --dev-tasks tasks/dev_rsi \
   --max-iters 3 \
-  --vlm-backend codex_cli --judge-model gpt-6.3-astra --video-metrics fast
+  --vlm-backend codex_cli --judge-model gpt-6-astra --video-metrics fast
+
+# 5. Evaluate an evolved champion harness (e.g. H3_r3_hybrid) on held-out tasks
+python -m agent.runner \
+  --manifest tasks/v1/manifest_public.jsonl \
+  --only R3a_02,R3b_02,R3c_02,R3d_02 \
+  --system codex_H3_heldout \
+  --profile custom \
+  --harness-dir agent/harnesses/H3_r3_hybrid
 ```
+
+## 4. Empirical RSI Results & Archived Intermediate Artifacts
+
+See [`docs/RSI_EXPERIMENT_REPORT.md`](RSI_EXPERIMENT_REPORT.md) and [`docs/rsi_artifacts/`](rsi_artifacts/) for full `H0 → H1 → H2 → H3` leaderboards, evolved `AGENTS_APPEND.md` / `skills/` / `lib/` snapshots, and visual comparison contact sheets.

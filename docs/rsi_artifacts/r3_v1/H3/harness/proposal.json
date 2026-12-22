@@ -1,0 +1,17 @@
+{
+  "candidate_id": "H3",
+  "parent_id": "H0_baseline",
+  "target_bottleneck_axis": "presentation",
+  "hypothesis": "The parent often selected a pure-code workflow for requests whose main success criterion was natural appearance, and it treated a valid encoded file or coarse contact sheet as sufficient review. The resulting flower transition starts as sparse marks and gains fully formed blossoms late; the physics scene uses an illustrative rig but does not visibly match a continuous measured trajectory; and the supplied dial video is effectively reconstructed, with the second-turn edit changing the needle before applying a localized effect. In the photoreal pour, generation supplies material and motion while deterministic composition handles exact telemetry, but frame inspection still leaves stream continuity and scale-integration defects. A task-pattern router that separates appearance generation, deterministic geometry, exact overlays, and protected local edits—then requires native-resolution temporal and protected-region checks—should raise presentation and seam scores while reducing precision and preservation violations. This is falsified if routed candidates continue to show late-detail popping, trajectory mismatch, or changes outside declared edit regions, or if presentation gains reduce zero-violation rate below the parent's 0.60.",
+  "changes_summary": [
+    "Add a request-pattern routing table for photoreal motion, endpoint-controlled morphs, quantitative physics, exact graphic animation, and localized edits.",
+    "Add five focused reusable workflows that separate generative appearance from deterministic geometry and typography.",
+    "Require contract-first planning, native-size ROI review at multiple times, trajectory checks, and protected-region comparison before delivery.",
+    "Keep every generative operation on the fixed dit-tool CLI and use local scripts only for deterministic rendering, compositing, and verification."
+  ],
+  "expected_impact": {
+    "primary": "Raise presentation and seam quality on appearance-heavy hybrid tasks by avoiding flat reconstruction of photographic or organic content and by checking integration at native size.",
+    "secondary": "Improve temporal and precision reliability through explicit trajectories, exact overlays, keyframe anchoring, and protected-region checks. Aim to maintain zero-violation rate at or above 0.60 while increasing mean minimum-axis score over 0.318.",
+    "falsification_checks": "Compare appearance at early, middle, and late frames; measure motion against declared constraints; OCR exact text; and compare pixels outside edit masks. These are predicted gains, not measured H3 results."
+  }
+}

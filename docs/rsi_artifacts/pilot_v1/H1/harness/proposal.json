@@ -1,0 +1,25 @@
+{
+  "candidate_id": "H1",
+  "parent_id": "H0_baseline",
+  "target_bottleneck_axis": "precision",
+  "hypothesis": "The highest-leverage observed failure pattern is accepting a plausible rendered animation without connecting each requested constraint to measured scene state and visible evidence. The parent feedback reports two failed clips with hard-constraint violations despite valid encoded artifacts. The mechanism script constructs profiles and coupled angles but contains no contact/phase residual check; its native crops make contact details much harder to judge than the prominent ratio labels. This is evidence of a verification gap, not proof that the angular equations are wrong. The sliding-scene script repeatedly repairs imported transforms after full animation renders, uses a fixed contact offset, and clamps displacement at a boundary; the failure plates show a long stationary tail and weak visibility of surface detail. The supplied summary does not define c1, so its exact cause remains unknown. A requirement-to-evidence contract, followed by measured-state checks and event-aware native-resolution previews before full rendering, should expose geometry, timing, and visibility defects while they are cheap to repair. This hypothesis is falsified if executors follow the added checks yet held-out precision and zero-violation rates do not improve, or if they merely produce more review artifacts without correcting observable defects.",
+  "changes_summary": [
+    "Replace the neutral baseline description with a concise executor policy that makes requested constraints drive implementation and verification.",
+    "Add a conditional constraint-preview skill for imported geometry, coupled motion, contact, event timing, and visible detail; avoid prescribing one renderer or a fixed scene recipe.",
+    "Add pure local numeric helpers for residuals, periodic phase differences, plane contact gaps, event-neighbor sampling, and motion intervals, plus an optional Pillow helper for native-resolution ROI sheets.",
+    "Require targeted repair and renewed preview evidence before expensive rendering, then inspect frames decoded from the final deliverable.",
+    "Keep all generative requests on the existing dit-tool CLI, with no tool changes, service access, or environment inspection."
+  ],
+  "expected_impact": {
+    "primary": "Increase precision and zero-violation rate by finding unsupported contact, transform, timing, and asset assumptions before delivery.",
+    "secondary": "Improve presentation and temporal quality when event crops expose invisible surface details, clipping, or unjustified stationary tails; preserve already-correct elements through targeted edits.",
+    "baseline": {
+      "joint_pass_rate": 0.333333,
+      "zero_violation_rate": 0.333333,
+      "mean_bottleneck_score": 0.451667,
+      "mean_joint_score": 0.268667
+    },
+    "validation": "Compare parent and candidate under the same requests, tools, and budgets on fresh cases. Track precision, hard-constraint violations, joint pass, preservation, wall time, and whether reported defects were corrected. Include cases with valid intentional holds and symmetric assemblies so the checks do not force unnecessary changes.",
+    "cost_and_limits": "Adds a short contract, numeric checks, and a few previews; may save repeated full renders. Plane-gap checks do not certify finite-surface support or arbitrary mesh contact. ROI review remains a visual judgment. No numerical improvement is claimed before evaluation."
+  }
+}

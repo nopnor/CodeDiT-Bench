@@ -1,0 +1,21 @@
+{
+  "candidate_id": "H1",
+  "parent_id": "H0_baseline",
+  "target_bottleneck_axis": "presentation",
+  "hypothesis": "The dominant reproducible failure is workflow selection: the organic transition and instrument scene were drawn with flat shapes, while the physical scene remained visibly synthetic. Their presentation scores were 0.08, 0.36, and 0.20. The organic trace incorrectly treated available reference-conditioned generation as a reason to avoid generation, despite having enough information to construct conditioning frames. The instrument source loaded a supplied image without using its pixels and placed scale numerals across its label; the later requested needle rotation worsened readability despite a passing outside-mask preservation check. The physics source implemented a short accelerated segment followed by invented braking and a long hold, so correct acceleration in code did not establish correct visible motion. The existing generated footage plus deterministic HUD was comparatively strong, but only thumbnail review was used, and its exact duration was extended to display an endpoint timer. Routing photoreal requests through verified reference/keyframe conditioning, retaining deterministic precision layers, and reviewing native-resolution regions before delivery should raise presentation without sacrificing positions, text, or timing. This is falsified if comparable organic and instrument requests retain flat/vector appearance, or their presentation gains are offset by new precision/preservation violations. Seam scores are secondary evidence: one low seam score accompanied an explicit observation of no visible seam, and early HUD transcription disagreed with OCR. H1 therefore targets observable rendering and verification failures, not those ambiguous labels.",
+  "changes_summary": [
+    "Replace neutral-only guidance with a short task-pattern router and an explicit request-to-check contract.",
+    "Add endpoint-locked organic transition and photoreal physics proxy skills using only the fixed dit-tool CLI for generative work.",
+    "Add photoreal precision compositing and HUD skills that preserve exact graphics, reserve typography clearance, and check native-size integration.",
+    "Add local edit preservation discipline with immutable base frames, explicit edit masks, protected-region diffs, and repeated text checks.",
+    "Add a deterministic graphics/kinematics route so purely graphic requests do not incur unnecessary generation.",
+    "Provide pure-local Python helpers for linear-light masked blending, protected-pixel comparison, text box collisions, measured trajectories, frame sampling, and native-resolution review plates."
+  ],
+  "expected_impact": {
+    "primary": "On comparable organic and photoreal instrument requests, aim for at least +0.20 absolute presentation score over the parent, while retaining exact layout and text constraints.",
+    "secondary": "Improve native-scale compositing and readability; avoid introducing new preservation violations; make motion failures visible before expensive appearance work. Expected joint-pass improvement depends on all constraints passing, not merely a higher appearance score.",
+    "regression_guards": "Zero-violation rate should remain at least the parent's 0.60 and mean minimum-axis score should exceed 0.318. Check the existing successful typography and position constraints after every generative or encoding step.",
+    "cost_tradeoff": "Reference-conditioned generation will likely increase calls and latency relative to the parent's mean 0.2 calls. Use one planned conditioned candidate per relevant scene, reuse layers, and retry only against a diagnosed defect. No blanket generation quota.",
+    "validation_status": "Proposal and local helper behavior are checked locally; candidate video quality and metric changes remain unmeasured until execution."
+  }
+}
