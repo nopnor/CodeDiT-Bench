@@ -492,5 +492,83 @@ def test_stage2_promotion_gate_blocks_regression() -> None:
         assert res["champion_id"] == "H0_baseline", f"Stage-2 gate should block regressed H1, got {res}"
 
 
+def test_parallel_workers_preflight_hook_and_pareto_elites() -> None:
+    from rsi.proposer import build_proposer_prompt
+
+    def mock_exec(*, work_dir, prompt, env, events_path, last_msg_path, model, sandbox, timeout_s):
+        agents = (work_dir / "AGENTS.md").read_text(encoding="utf-8")
+        assert "./hooks/preflight.py" in agents
+        (work_dir / "render.py").write_text("print('ok')\n", encoding="utf-8")
+        _write_test_mp4(work_dir / "final.mp4")
+        events_path.write_text(
+            json.dumps({"type": "turn.completed", "usage": {"input_tokens": 100, "cached_input_tokens": 0, "output_tokens": 30}}) + "\n",
+            encoding="utf-8",
+        )
+        last_msg_path.write_text("ok", encoding="utf-8")
+        return 0, False, ""
+
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        h_dir = td_p / "harness_pf"
+        (h_dir / "hooks").mkdir(parents=True)
+        (h_dir / "hooks" / "preflight.py").write_text(
+            "import sys\nfrom pathlib import Path\np = Path(sys.argv[1])\nprint('PREFLIGHT_OK', p.name)\n",
+            encoding="utf-8",
+        )
+        # Gatekeeper accepts clean preflight hook and rejects network bypass in hook
+        assert audit_candidate_harness(h_dir).passed
+        (h_dir / "hooks" / "bad.py").write_text("import requests\n", encoding="utf-8")
+        assert not audit_candidate_harness(h_dir).passed
+        (h_dir / "hooks" / "bad.py").unlink()
+
+        res = run_suite(
+            manifest_path=REPO_ROOT / "tasks" / "seed" / "manifest_public.jsonl",
+            system_id="test_parallel",
+            runs_root=td_p / "runs",
+            submissions_dir=td_p / "subs",
+            only_task_ids=["R1_01", "R2_01"],
+            workers=2,
+            profile="custom",
+            mode="pure_code",
+            harness_dir=h_dir,
+            executor_fn=mock_exec,
+        )
+        assert [r["task_id"] for r in res] == ["R1_01", "R2_01"]
+        for r in res:
+            pf = r["turns"][0]["preflight"]
+            assert pf and pf["passed"] is True
+            assert "PREFLIGHT_OK" in pf["stdout"]
+
+        # Verify Pareto frontier surfaces non-champion elite in per_task_best.json & proposer prompt
+        arch = RSIArchive(td_p / "archive")
+        rep_h0 = {
+            "results": [
+                {"task_id": "R1_15", "turn_id": 1, "workflow": "C", "joint_pass": True, "constraint_violations": [], "track1_pass_rate": 1.0,
+                 "axis_scores": {"joint_score": 0.90}, "rsi_feedback": {"bottleneck_axis": "precision", "axis_gaps": {"precision": 0.05}},
+                 "compute_proxy": {"dit_pixel_fraction": 0.0, "dit_calls": 0}},
+                {"task_id": "R3c_11", "turn_id": 1, "workflow": "C", "joint_pass": False, "constraint_violations": [], "track1_pass_rate": 0.5,
+                 "axis_scores": {"joint_score": 0.20}, "rsi_feedback": {"bottleneck_axis": "presentation", "axis_gaps": {"presentation": 0.80}},
+                 "compute_proxy": {"dit_pixel_fraction": 0.0, "dit_calls": 0}},
+            ]
+        }
+        rep_h1_partial = {
+            "results": [
+                # H1 missed R1_15 (incomplete coverage so NOT promoted), but crushed R3c_11!
+                {"task_id": "R3c_11", "turn_id": 1, "workflow": "H1", "joint_pass": True, "constraint_violations": [], "track1_pass_rate": 1.0,
+                 "axis_scores": {"joint_score": 0.85}, "rsi_feedback": {"bottleneck_axis": "seam", "axis_gaps": {"seam": 0.10}},
+                 "compute_proxy": {"dit_pixel_fraction": 0.7, "dit_calls": 1}},
+            ]
+        }
+        arch.record_candidate(candidate_id="H0_baseline", parent_id=None, harness_dir=None, proposal={}, gate_report={}, eval_report=rep_h0, expected_records=2)
+        arch.record_candidate(candidate_id="H1", parent_id="H0_baseline", harness_dir=h_dir, proposal={}, gate_report={}, eval_report=rep_h1_partial, expected_records=2)
+        assert arch.get_champion()["candidate_id"] == "H0_baseline"
+        pareto = json.loads((arch.root / "per_task_best.json").read_text(encoding="utf-8"))
+        assert pareto["per_task_best"]["R3c_11_t1"]["best_candidate_id"] == "H1"
+        assert (arch.root / "H1" / "harness" / "hooks" / "preflight.py").is_file()
+        prompt = build_proposer_prompt(archive=arch, parent_id="H0_baseline", candidate_id="H2", output_harness_dir=td_p / "stage")
+        assert "Cross-Candidate Pareto Elites" in prompt
+        assert "R3c_11_t1" in prompt and "`H1`" in prompt
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))

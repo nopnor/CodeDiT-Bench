@@ -202,7 +202,7 @@ class RSIArchive:
                 src_f = Path(harness_dir) / name
                 if src_f.is_file():
                     shutil.copy2(src_f, h_dst / name)
-            for sub in ("skills", "lib"):
+            for sub in ("skills", "lib", "hooks"):
                 src_d = Path(harness_dir) / sub
                 if src_d.is_dir():
                     shutil.copytree(src_d, h_dst / sub, dirs_exist_ok=True)
@@ -298,7 +298,102 @@ class RSIArchive:
             idx["champion_id"] = candidate_id
         self._write_index(idx)
         self.write_leaderboard_md()
+        self.write_pareto_frontier()
         return entry
+
+    def write_pareto_frontier(self) -> Path:
+        """Build per-(task, turn) Pareto elite map across ALL archived candidates (including non-promoted runs)."""
+        idx = self._read_index()
+        best_by_key: dict[str, dict[str, Any]] = {}
+        for c in idx.get("candidates") or []:
+            cid = str(c.get("candidate_id") or "")
+            res_path = self.root / cid / "eval_dev" / "results.json"
+            if not res_path.is_file():
+                continue
+            try:
+                rep = json.loads(res_path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            for item in rep.get("results") or []:
+                tid = str(item.get("task_id") or "")
+                turn_id = int(item.get("turn_id") or 1)
+                if not tid:
+                    continue
+                rec_key = f"{tid}_t{turn_id}"
+                rk = lexicographic_rank_key(item)
+                prev = best_by_key.get(rec_key)
+                if prev is None or rk > tuple(prev["_rank"]):
+                    fb = item.get("rsi_feedback") or {}
+                    best_by_key[rec_key] = {
+                        "_rank": list(rk),
+                        "task_id": tid,
+                        "turn_id": turn_id,
+                        "best_candidate_id": cid,
+                        "workflow": item.get("workflow"),
+                        "joint_pass": item.get("joint_pass"),
+                        "joint_score": (item.get("axis_scores") or {}).get("joint_score"),
+                        "track1_pass_rate": item.get("track1_pass_rate"),
+                        "bottleneck_axis": fb.get("bottleneck_axis"),
+                        "violations": list(item.get("constraint_violations") or []),
+                        "harness_relpath": c.get("harness_relpath"),
+                        "traces_relpath": f"{cid}/traces",
+                    }
+
+        clean_records = {
+            k: {fk: fv for fk, fv in v.items() if fk != "_rank"}
+            for k, v in sorted(best_by_key.items())
+        }
+        out_path = self.root / "per_task_best.json"
+        out_path.write_text(
+            json.dumps(
+                {
+                    "schema_version": "1.0",
+                    "champion_id": idx.get("champion_id"),
+                    "per_task_best": clean_records,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        return out_path
+
+    def compute_parent_diff(self, candidate_id: str, parent_id: str | None) -> list[dict[str, Any]]:
+        """Compare per-(task, turn) outcomes of candidate_id vs parent_id for actionable regression diagnostics."""
+        if not parent_id:
+            return []
+        c_path = self.root / candidate_id / "eval_dev" / "results.json"
+        p_path = self.root / parent_id / "eval_dev" / "results.json"
+        if not (c_path.is_file() and p_path.is_file()):
+            return []
+        try:
+            c_rows = {(r["task_id"], int(r["turn_id"])): r for r in json.loads(c_path.read_text(encoding="utf-8")).get("results") or []}
+            p_rows = {(r["task_id"], int(r["turn_id"])): r for r in json.loads(p_path.read_text(encoding="utf-8")).get("results") or []}
+        except Exception:
+            return []
+        diffs: list[dict[str, Any]] = []
+        for k in sorted(set(c_rows) | set(p_rows)):
+            cr, pr = c_rows.get(k), p_rows.get(k)
+            if cr is None:
+                diffs.append({"task_turn": f"{k[0]}_t{k[1]}", "status": "missing_in_candidate"})
+                continue
+            if pr is None:
+                diffs.append({"task_turn": f"{k[0]}_t{k[1]}", "status": "new_in_candidate", "workflow": cr.get("workflow")})
+                continue
+            c_rk, p_rk = lexicographic_rank_key(cr), lexicographic_rank_key(pr)
+            if c_rk == p_rk:
+                continue
+            c_js = (cr.get("axis_scores") or {}).get("joint_score")
+            p_js = (pr.get("axis_scores") or {}).get("joint_score")
+            diffs.append({
+                "task_turn": f"{k[0]}_t{k[1]}",
+                "direction": "improved" if c_rk > p_rk else "regressed",
+                "workflow_shift": f"{pr.get('workflow')}->{cr.get('workflow')}",
+                "score_shift": f"{p_js}->{c_js}",
+                "violations_shift": f"{pr.get('constraint_violations') or []}->{cr.get('constraint_violations') or []}",
+            })
+        return diffs
 
     def write_leaderboard_md(self) -> Path:
         idx = self._read_index()

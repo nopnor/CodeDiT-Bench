@@ -139,6 +139,49 @@ def build_proposer_prompt(
         for p in select_balanced_visual_attachments(archive, parent, max_images=max_visual_refs)
     ]
 
+    # Cross-candidate Pareto elite references (GEPA/DGM-style recombination across all prior candidates)
+    pareto_lines: list[str] = []
+    pareto_path = archive.root / "per_task_best.json"
+    if pareto_path.is_file():
+        try:
+            pdata = json.loads(pareto_path.read_text(encoding="utf-8")).get("per_task_best") or {}
+            for rec_key, info in sorted(pdata.items()):
+                bcid = str(info.get("best_candidate_id") or "")
+                if bcid and bcid != parent_id:
+                    pareto_lines.append(
+                        f"- `{rec_key}`: best=`{bcid}` (workflow=`{info.get('workflow')}`, "
+                        f"joint_pass={info.get('joint_pass')}, score={info.get('joint_score')}, "
+                        f"harness=`{archive.root / str(info.get('harness_relpath') or '')}`)"
+                    )
+        except Exception:
+            pareto_lines = []
+
+    pareto_block = ""
+    if pareto_lines:
+        pareto_block = (
+            "\n## Cross-Candidate Pareto Elites (Non-Parent Candidates That Beat Parent on Specific Dev Tasks)\n"
+            f"- Full map: `{pareto_path}`\n"
+            + "\n".join(pareto_lines[:10])
+            + "\nConsider recombining useful `skills/`, `lib/`, or `hooks/` from these elites while preserving full coverage.\n"
+        )
+
+    # Recent non-parent candidate regression/improvement diffs vs parent (learn from failed attempts!)
+    recent_diff_lines: list[str] = []
+    for c in reversed(candidates[-4:]):
+        cid_other = str(c.get("candidate_id") or "")
+        if cid_other == parent_id or c.get("status") not in ("evaluated", "promoted"):
+            continue
+        diffs = archive.compute_parent_diff(cid_other, parent_id)
+        if diffs:
+            compact = ", ".join(
+                f"{d['task_turn']}:{d.get('direction') or d.get('status')}({d.get('workflow_shift', '')} {d.get('score_shift', '')})".strip()
+                for d in diffs[:6]
+            )
+            recent_diff_lines.append(f"- `{cid_other}` vs `{parent_id}`: {compact}")
+    diff_block = ""
+    if recent_diff_lines:
+        diff_block = "\n## Recent Candidate Diffs vs Parent\n" + "\n".join(recent_diff_lines) + "\n"
+
     gate_retry_block = ""
     if prior_gate_violations:
         gate_retry_block = (
@@ -170,7 +213,7 @@ You are the outer-loop **Harness Engineer** proposing candidate **`{candidate_id
 
 ## Recent Lineage
 {chr(10).join(history_lines) or '- (No prior candidates)'}
-{gate_retry_block}
+{pareto_block}{diff_block}{gate_retry_block}
 ## Target Output Directory (Write ONLY Here)
 Write the complete candidate harness `{candidate_id}` into: `{output_harness_dir}`
 
@@ -184,7 +227,8 @@ Allowed deliverables inside `{output_harness_dir}`:
    - `"expected_impact"`: expected shift in metrics/axes
 2. `AGENTS_APPEND.md` (optional, <= 12,000 chars): concise, high-leverage general guidance appended to the executor's `AGENTS.md` (e.g., how to select among the available local and generative tools based on request properties, when to consult modular files in `skills/`, and how to verify outputs before finishing).
 3. `skills/` (optional): modular, reusable skill markdown files you design from scratch (or refine from prior archive candidates) for recurring capability patterns or failure modes observed in the dev traces and visual failure plates. Choose your own structure and filenames purely from empirical evidence—do NOT hardcode specific benchmark tasks.
-4. `lib/` (optional): general-purpose, syntax-clean, pure-local Python utility modules (e.g., deterministic compositing, geometry/motion verification, image/video inspection helpers) that the executor can import. You may inspect and reuse effective `lib/` or `skills/` components from ANY prior candidate in `{archive.root}` (including non-promoted runs), while fixing whatever caused earlier regressions or timeouts.
+4. `lib/` (optional): general-purpose, syntax-clean, pure-local Python utility modules (e.g., deterministic compositing, geometry/motion verification, image/video inspection helpers) that the executor can import. You may inspect and reuse effective `lib/`, `skills/`, or `hooks/` components from ANY prior candidate in `{archive.root}` (including non-promoted runs), while fixing whatever caused earlier regressions or timeouts.
+5. `hooks/preflight.py` (optional, pure-local Python CLI): deterministic pre-submission verifier taking a video path (`python3 ./hooks/preflight.py ./final.mp4`), exiting `0` if local checks pass or non-zero with concrete diagnostics (e.g., decode/duration/fps, frozen-frame check, text legibility, outside-mask edit preservation). Audited by Gatekeeper Critic under the same no-network/no-leakage rules as `lib/`.
 
 ## Strict Anti-Overfitting, Anti-Leakage & Immutable-Tools Rules (Enforced by Gatekeeper Critic)
 - Distinguish **single-task overfitting (FORBIDDEN)** from **generalizable capability patterns (ENCOURAGED)**:

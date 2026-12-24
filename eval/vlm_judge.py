@@ -268,6 +268,19 @@ def _codex_executable() -> str | None:
     return str(installs[-1]) if installs else None
 
 
+_CODEX_HELP_CACHE: dict[str, str] = {}
+
+
+def _codex_exec_help(exe: str) -> str:
+    if exe not in _CODEX_HELP_CACHE:
+        try:
+            proc = subprocess.run([exe, "exec", "--help"], capture_output=True, text=True, timeout=15)
+            _CODEX_HELP_CACHE[exe] = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        except Exception:
+            _CODEX_HELP_CACHE[exe] = ""
+    return _CODEX_HELP_CACHE[exe]
+
+
 def _call_codex_cli(model: str, prompt: str, img_paths: list[Path]) -> tuple[str, float]:
     """Run Codex CLI in an isolated read-only temp dir outside the repository with stripped env."""
     exe = _codex_executable()
@@ -278,19 +291,24 @@ def _call_codex_cli(model: str, prompt: str, img_paths: list[Path]) -> tuple[str
     try:
         if tmp_dir.is_relative_to(repo_root):
             raise ValueError("Codex temp dir must reside outside repository root")
-        cmd = [
-            exe, "exec", "-m", model, "-s", "read-only", "-C", str(tmp_dir),
-            "--skip-git-repo-check", "--ephemeral", "--ignore-rules", "--no-subagents",
-        ]
+        help_txt = _codex_exec_help(exe)
+        cmd = [exe, "exec"]
+        if model and model.lower() not in ("default", "auto"):
+            cmd.extend(["-m", model])
+        cmd.extend(["-s", "read-only", "-C", str(tmp_dir), "--skip-git-repo-check"])
+        for opt in ("--ephemeral", "--ignore-rules", "--no-subagents"):
+            if opt in help_txt:
+                cmd.append(opt)
         for i, src in enumerate(img_paths):
             dst = tmp_dir / f"img_{i:02d}.png"
             dst.write_bytes(src.read_bytes())
             cmd.extend(["-i", str(dst)])
         out_file = tmp_dir / "answer.json"
         allowed = {
-            "SYSTEMROOT", "WINDIR", "PATH", "PATHEXT", "COMSPEC", "HOME", "USERPROFILE",
-            "LOCALAPPDATA", "APPDATA", "TMP", "TEMP", "PROGRAMFILES", "PROGRAMDATA",
-            "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
+            "SYSTEMROOT", "WINDIR", "PATH", "PATHEXT", "COMSPEC", "HOME", "USER", "USERPROFILE",
+            "LOCALAPPDATA", "APPDATA", "TMP", "TEMP", "TMPDIR", "PROGRAMFILES", "PROGRAMDATA",
+            "LANG", "LC_ALL", "CODEX_HOME", "OPENAI_API_KEY", "OPENAI_BASE_URL",
+            "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
         }
         env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
         proc = subprocess.run(

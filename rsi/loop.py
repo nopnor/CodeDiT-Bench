@@ -82,6 +82,7 @@ def _eval_or_load_stage2_rank(
     reports_root: Path,
     agent_mode: str,
     agent_model: str | None,
+    workers: int,
     vlm_backend: str,
     judge_model: str | None,
     video_metrics_mode: str,
@@ -110,6 +111,7 @@ def _eval_or_load_stage2_rank(
         profile=profile,
         mode=agent_mode,
         model=agent_model,
+        workers=workers,
         harness_dir=harness_dir if profile == "custom" else None,
         fl2va_url=fl2va_url,
         ref2va_url=ref2va_url,
@@ -171,6 +173,7 @@ def run_rsi_loop(
     ref2va_url: str = "",
     inpaint_url: str = "",
     agent_mode: str = "auto",
+    workers: int = 1,
     executor_fn: ExecutorFn | None = None,
     proposer_fn: ProposerFn | None = None,
     repo_root: Path = REPO_ROOT,
@@ -217,6 +220,7 @@ def run_rsi_loop(
             runs_root=h0_runs,
             submissions_dir=h0_subs,
             only_task_ids=only_task_ids,
+            workers=workers,
             profile=h0_profile,
             mode=agent_mode,
             model=agent_model,
@@ -329,6 +333,7 @@ def run_rsi_loop(
                 runs_root=c_runs,
                 submissions_dir=c_subs,
                 only_task_ids=only_task_ids,
+                workers=workers,
                 profile="custom",
                 mode=agent_mode,
                 model=agent_model,
@@ -375,6 +380,7 @@ def run_rsi_loop(
                     reports_root=reports_root,
                     agent_mode=agent_mode,
                     agent_model=agent_model,
+                    workers=workers,
                     vlm_backend=vlm_backend,
                     judge_model=judge_model,
                     video_metrics_mode=video_metrics_mode,
@@ -399,6 +405,7 @@ def run_rsi_loop(
                     reports_root=reports_root,
                     agent_mode=agent_mode,
                     agent_model=agent_model,
+                    workers=workers,
                     vlm_backend=vlm_backend,
                     judge_model=judge_model,
                     video_metrics_mode=video_metrics_mode,
@@ -463,6 +470,7 @@ def main() -> int:
     ap.add_argument("--agent-model", default=None)
     ap.add_argument("--proposer-model", default=None)
     ap.add_argument("--agent-mode", default="auto")
+    ap.add_argument("--workers", type=int, default=1, help="Parallel task workers per RSI candidate evaluation")
     ap.add_argument("--vlm-backend", default="none", choices=["none", "openai_compat", "codex_cli", "fal", "gemini", "anthropic", "file_import"])
     ap.add_argument("--judge-model", default=None)
     ap.add_argument("--video-metrics", default="fast", choices=["fast", "auto", "full"])
@@ -492,6 +500,7 @@ def main() -> int:
         agent_model=args.agent_model,
         proposer_model=args.proposer_model,
         agent_mode=args.agent_mode,
+        workers=args.workers,
         vlm_backend=args.vlm_backend,
         judge_model=args.judge_model,
         video_metrics_mode=args.video_metrics,

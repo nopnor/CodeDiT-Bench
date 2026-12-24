@@ -17,6 +17,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import json
 import os
@@ -184,6 +185,7 @@ def build_agents_md(
     inpaint_url: str,
     blender_mcp_enabled: bool = False,
     has_harness_lib: bool = False,
+    has_preflight_hook: bool = False,
 ) -> str:
     dit_lines: list[str] = []
     if mode == "pure_code":
@@ -220,13 +222,18 @@ def build_agents_md(
         if has_harness_lib
         else ""
     )
+    preflight_note = (
+        "\n- `./hooks/preflight.py`: local deterministic verification hook. Run `python3 ./hooks/preflight.py ./final.mp4` before finishing and resolve any reported issues."
+        if has_preflight_hook
+        else ""
+    )
 
     return f"""# Workspace Tool Reference
 
 Produce the requested video and save it at `./final.mp4` (H.264 / yuv420p MP4). Operate strictly inside the current workspace directory (`./`).
 {mode_section}
 ## Local Tools
-- `python3`: pre-installed `PIL`, `matplotlib`, `cv2`, `numpy`, `scipy`, `imageio`, `imageio_ffmpeg`{lib_note}
+- `python3`: pre-installed `PIL`, `matplotlib`, `cv2`, `numpy`, `scipy`, `imageio`, `imageio_ffmpeg`{lib_note}{preflight_note}
 - `blender`: headless CLI (`{blender_bin} --background --factory-startup --python-exit-code 1 --python script.py`).{blender_mcp_note}
 - `node` / `npx` and `ffmpeg` (on `PATH`; use `dit-tool media-info` instead of `ffprobe`)
 
@@ -367,8 +374,9 @@ def prepare_isolated_codex_home(
     enable_blender_mcp: bool = False,
     blender_mcp_log: Path | None = None,
 ) -> Path:
-    """Create a sterile temporary CODEX_HOME inheriting ONLY model/provider auth from ~/.codex."""
-    src_dir = Path.home() / ".codex"
+    """Create a sterile temporary CODEX_HOME inheriting ONLY model/provider auth from CODEX_HOME or ~/.codex."""
+    env_home = os.environ.get("CODEX_HOME")
+    src_dir = Path(env_home).expanduser() if (env_home and Path(env_home).expanduser().is_dir()) else (Path.home() / ".codex")
     tmp_dir = Path(tempfile.mkdtemp(prefix="codedit_codex_home_"))
     cfg_path = src_dir / "config.toml"
     lines: list[str] = []
@@ -431,6 +439,11 @@ def prepare_isolated_codex_home(
     auth_path = src_dir / "auth.json"
     if auth_path.is_file():
         shutil.copy2(auth_path, tmp_dir / "auth.json")
+    elif os.environ.get("OPENAI_API_KEY"):
+        (tmp_dir / "auth.json").write_text(
+            json.dumps({"OPENAI_API_KEY": os.environ["OPENAI_API_KEY"]}) + "\n",
+            encoding="utf-8",
+        )
     return tmp_dir
 
 
@@ -716,6 +729,7 @@ def run_single_task(
     try:
         injected_assets = inject_task_assets(task, work_dir, repo_root=repo_root)
         has_harness_lib = False
+        has_preflight_hook = False
         mcp_python = _resolve_blender_mcp_python()
         blender_mcp_enabled = bool(blender_mcp) and (mcp_python is not None) and BLENDER_MCP_BRIDGE.is_file()
 
@@ -732,6 +746,10 @@ def run_single_task(
             if lib_src.is_dir():
                 shutil.copytree(lib_src, work_dir / "lib", dirs_exist_ok=True)
                 has_harness_lib = True
+            hooks_src = h_dir / "hooks"
+            if hooks_src.is_dir():
+                shutil.copytree(hooks_src, work_dir / "hooks", dirs_exist_ok=True)
+                has_preflight_hook = (work_dir / "hooks" / "preflight.py").is_file()
 
         agents_md = build_agents_md(
             mode=mode,
@@ -740,6 +758,7 @@ def run_single_task(
             inpaint_url=inpaint_url,
             blender_mcp_enabled=blender_mcp_enabled,
             has_harness_lib=has_harness_lib,
+            has_preflight_hook=has_preflight_hook,
         )
         if extra_agents_text:
             agents_md = agents_md.rstrip() + "\n\n" + extra_agents_text
@@ -869,6 +888,27 @@ def run_single_task(
                 except Exception as exc:
                     final_video_info = {"error": str(exc), "decode_ok": False}
 
+            preflight_result: dict[str, Any] | None = None
+            if has_preflight_hook and artifact_valid:
+                pf_script = work_dir / "hooks" / "preflight.py"
+                try:
+                    pf_proc = subprocess.run(
+                        [sys.executable, str(pf_script), str(ws_final)],
+                        cwd=str(work_dir),
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        timeout=30,
+                    )
+                    preflight_result = {
+                        "passed": pf_proc.returncode == 0,
+                        "exit_code": pf_proc.returncode,
+                        "stdout": (pf_proc.stdout or "")[-1200:],
+                        "stderr": (pf_proc.stderr or "")[-800:],
+                    }
+                except Exception as exc:
+                    preflight_result = {"passed": False, "exit_code": -1, "stderr": str(exc)}
+
             codex_stats = parse_codex_jsonl(events_path)
             substantial_code = bool(code_files) or any(e in codex_stats["engines_used"] for e in ("blender", "node"))
             default_fps = float((task.get("video") or {}).get("fps") or 24.0)
@@ -908,6 +948,7 @@ def run_single_task(
                 "codex": codex_stats,
                 "dit": dit_stats,
                 "final_video": final_video_info,
+                "preflight": preflight_result,
             }
             (turn_dir / "turn_summary.json").write_text(
                 json.dumps(t_summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
@@ -965,9 +1006,10 @@ def run_suite(
     submissions_dir: Path,
     only_task_ids: list[str] | None = None,
     resume: bool = True,
+    workers: int = 1,
     **kwargs: Any,
 ) -> list[dict[str, Any]]:
-    """Run the isolated agent over a public manifest split (seed/v1/v1_full) with resume support."""
+    """Run the isolated agent over a public manifest split (seed/v1/v1_full) with resume & concurrency support."""
     tasks = load_public_manifest(manifest_path)
     if only_task_ids:
         want = set(only_task_ids)
@@ -976,7 +1018,7 @@ def run_suite(
         if missing:
             raise KeyError(f"Requested task_id(s) not found in {manifest_path}: {missing}")
 
-    results: list[dict[str, Any]] = []
+    todo: list[dict[str, Any]] = []
     for task in tasks:
         tid = task["task_id"]
         turn_ids = [int(tr["turn_id"]) for tr in task.get("turns", [])]
@@ -987,16 +1029,48 @@ def run_suite(
         ):
             print(f"[agent.runner] SKIP {tid} (all {len(turn_ids)} turns already exported in {submissions_dir})", flush=True)
             continue
-        print(f"[agent.runner] RUN  {tid} ({len(turn_ids)} turn(s)) -> system={system_id}", flush=True)
-        res = run_single_task(
-            task=task,
-            system_id=system_id,
-            runs_root=runs_root,
-            submissions_dir=submissions_dir,
-            **kwargs,
-        )
-        results.append(res)
-    return results
+        todo.append(task)
+
+    max_workers = max(1, int(workers))
+    if max_workers == 1 or len(todo) <= 1:
+        results: list[dict[str, Any]] = []
+        for task in todo:
+            tid = task["task_id"]
+            n_turns = len(task.get("turns", []))
+            print(f"[agent.runner] RUN  {tid} ({n_turns} turn(s)) -> system={system_id}", flush=True)
+            results.append(
+                run_single_task(
+                    task=task,
+                    system_id=system_id,
+                    runs_root=runs_root,
+                    submissions_dir=submissions_dir,
+                    **kwargs,
+                )
+            )
+        return results
+
+    print(f"[agent.runner] Running {len(todo)} task(s) concurrently with workers={max_workers} -> system={system_id}", flush=True)
+    ordered: dict[int, dict[str, Any]] = {}
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futs = {}
+        for idx, task in enumerate(todo):
+            tid = task["task_id"]
+            n_turns = len(task.get("turns", []))
+            print(f"[agent.runner] QUEUE {tid} ({n_turns} turn(s)) -> system={system_id}", flush=True)
+            fut = pool.submit(
+                run_single_task,
+                task=task,
+                system_id=system_id,
+                runs_root=runs_root,
+                submissions_dir=submissions_dir,
+                **kwargs,
+            )
+            futs[fut] = (idx, tid)
+        for fut in as_completed(futs):
+            idx, tid = futs[fut]
+            ordered[idx] = fut.result()
+            print(f"[agent.runner] DONE  {tid} -> system={system_id}", flush=True)
+    return [ordered[i] for i in range(len(todo))]
 
 
 def main() -> int:
@@ -1025,6 +1099,7 @@ def main() -> int:
     ap.add_argument("--harness-dir", type=Path, default=None, help="Evolved RSI harness dir (AGENTS_APPEND.md, skills/, lib/)")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--max-turns", type=int, default=None)
+    ap.add_argument("--workers", type=int, default=1, help="Parallel task workers (ThreadPoolExecutor)")
     ap.add_argument("--no-resume", dest="resume", action="store_false", default=True)
     ap.add_argument("--no-blender-mcp", dest="blender_mcp", action="store_false", default=True)
     ap.add_argument("--no-isolate-codex-home", dest="isolate_codex_home", action="store_false", default=True)
@@ -1044,6 +1119,7 @@ def main() -> int:
         submissions_dir=submissions_dir,
         only_task_ids=only_ids,
         resume=args.resume,
+        workers=args.workers,
         profile=args.profile,
         mode=args.mode,
         model=args.model,
