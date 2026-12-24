@@ -29,7 +29,11 @@ def _httpx_client(base_url: str, timeout: Any) -> httpx.Client:
     """Create httpx.Client bypassing local proxy env vars for loopback / NetBird endpoints."""
     low = base_url.lower()
     bypass = any(h in low for h in ("127.0.0.1", "localhost", "://100.", "://10.", "://192.168."))
-    return httpx.Client(timeout=timeout, trust_env=not bypass)
+    headers: dict[str, str] = {}
+    auth_token = os.environ.get("C2V_DIT_AUTH_TOKEN", "").strip()
+    if auth_token:
+        headers["Authorization"] = f"Bearer {auth_token}"
+    return httpx.Client(timeout=timeout, trust_env=not bypass, headers=headers)
 
 
 def _uri_to_raw_b64(value: str) -> str:

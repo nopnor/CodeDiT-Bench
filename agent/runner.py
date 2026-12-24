@@ -523,6 +523,8 @@ def _build_agent_env(
     env["C2V_H3_FL2VA_URL"] = fl2va_url
     env["C2V_H3_REF2VA_URL"] = ref2va_url
     env["C2V_INPAINT_URL"] = inpaint_url
+    if os.environ.get("C2V_DIT_AUTH_TOKEN"):
+        env["C2V_DIT_AUTH_TOKEN"] = os.environ["C2V_DIT_AUTH_TOKEN"]
     env["C2V_ALLOWED_TOOLS"] = allowed_tools
     if max_dit_calls > 0:
         env["C2V_MAX_DIT_CALLS"] = str(max_dit_calls)
