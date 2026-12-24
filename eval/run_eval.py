@@ -4,6 +4,7 @@ Usage:
   python -m eval.run_eval --tasks tasks/v1 --submissions submissions/<sys> --out reports/<sys>
 """
 import argparse
+import gc
 import hashlib
 import io
 import json
@@ -247,6 +248,7 @@ def evaluate_submissions(
         task = tasks[tid]
         if current_task != tid:
             loaded_videos.clear()
+            gc.collect()
             current_task = tid
             task_ref_images = _load_ref_images(task, registry) if registry else {}
         turn = next(tr for tr in task["turns"] if tr["turn_id"] == turn_id)
@@ -254,7 +256,8 @@ def evaluate_submissions(
         if not vpath.is_absolute():
             vpath = submissions_dir / vpath
         frames, meta = video_io.load_video(vpath)
-        loaded_videos[(tid, turn_id)] = frames
+        if len(task["turns"]) > 1:
+            loaded_videos[(tid, turn_id)] = frames
         prev_frames = loaded_videos.get((tid, turn_id - 1)) if turn_id > 1 else None
         turn1_frames = loaded_videos.get((tid, 1)) if turn_id > 2 else None
 

@@ -50,8 +50,7 @@ def _sample_indices(n_frames: int, k: int = 8) -> list[int]:
 
 def eval_temporal_anomalies(frames: np.ndarray, motion_required: bool = True) -> dict[str, Any]:
     """All-frame anti-reward-hacking temporal diagnostics (adapted from zihan's boundary_bench)."""
-    u8 = _to_u8(frames)
-    n = len(u8)
+    n = len(frames)
     if n == 0:
         return {
             "blank_frame_ratio": 1.0,
@@ -78,7 +77,8 @@ def eval_temporal_anomalies(frames: np.ndarray, motion_required: bool = True) ->
     prev = None
     run = longest = 0
 
-    for i, frame in enumerate(u8):
+    for i in range(n):
+        frame = _to_u8(frames[i])
         a = frame.astype(np.int16)
         gray = a[::3, ::3].mean(axis=2)
         if gray.std() < 1.5 and int(np.max(np.ptp(a.reshape(-1, 3), axis=0))) < 12:
@@ -122,8 +122,7 @@ def eval_temporal_anomalies(frames: np.ndarray, motion_required: bool = True) ->
 
 def eval_optical_flow_and_sharpness(frames: np.ndarray, max_pairs: int = 16) -> dict[str, Any]:
     """Compute OpenCV Farneback optical-flow dynamic degree/smoothness and Laplacian sharpness."""
-    u8 = _to_u8(frames)
-    n, h, w, _ = u8.shape
+    n, h, w, _ = frames.shape
     if cv2 is None:
         return {"status": "skipped_missing_cv2"}
 
@@ -135,7 +134,7 @@ def eval_optical_flow_and_sharpness(frames: np.ndarray, max_pairs: int = 16) -> 
     idxs_sharp = _sample_indices(n, k=min(8, n))
     sharp_vals: list[float] = []
     for fi in idxs_sharp:
-        gray_full = cv2.cvtColor(u8[fi], cv2.COLOR_RGB2GRAY)
+        gray_full = cv2.cvtColor(_to_u8(frames[fi]), cv2.COLOR_RGB2GRAY)
         sharp_vals.append(float(cv2.Laplacian(gray_full, cv2.CV_64F).var()))
 
     if n < 2:
@@ -150,8 +149,8 @@ def eval_optical_flow_and_sharpness(frames: np.ndarray, max_pairs: int = 16) -> 
     pair_starts = list(range(0, n - 1, step))[:max_pairs]
     mags: list[float] = []
     for i in pair_starts:
-        g0 = cv2.resize(cv2.cvtColor(u8[i], cv2.COLOR_RGB2GRAY), (tw, th), interpolation=cv2.INTER_AREA)
-        g1 = cv2.resize(cv2.cvtColor(u8[i + 1], cv2.COLOR_RGB2GRAY), (tw, th), interpolation=cv2.INTER_AREA)
+        g0 = cv2.resize(cv2.cvtColor(_to_u8(frames[i]), cv2.COLOR_RGB2GRAY), (tw, th), interpolation=cv2.INTER_AREA)
+        g1 = cv2.resize(cv2.cvtColor(_to_u8(frames[i + 1]), cv2.COLOR_RGB2GRAY), (tw, th), interpolation=cv2.INTER_AREA)
         flow = cv2.calcOpticalFlowFarneback(g0, g1, None, 0.5, 3, 15, 3, 5, 1.2, 0)
         mag = np.sqrt(flow[..., 0] ** 2 + flow[..., 1] ** 2)
         mags.append(float(mag.mean() / max(diag, 1e-6)))

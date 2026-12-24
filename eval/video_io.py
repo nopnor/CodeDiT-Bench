@@ -16,13 +16,19 @@ except ImportError:  # pragma: no cover
 
 
 def load_video(path):
-    """Load a video into float32 [N, H, W, 3] in [0, 1] and return (frames, meta)."""
+    """Load a video into float32 [N, H, W, 3] in [0, 1] and return (frames, meta).
+
+    Decodes into compact uint8 first and converts in-place into a single pre-allocated
+    float32 array to avoid doubling peak RAM via `np.stack` on long 720p videos.
+    """
     p = Path(path)
+    frames_u8 = []
     if imageio is not None:
         reader = imageio.get_reader(str(p), format="ffmpeg")
         meta_raw = reader.get_meta_data()
         fps = float(meta_raw.get("fps") or 16.0)
-        frames = [np.asarray(fr, dtype=np.float32)[..., :3] / 255.0 for fr in reader]
+        for fr in reader:
+            frames_u8.append(np.ascontiguousarray(np.asarray(fr, dtype=np.uint8)[..., :3]))
         reader.close()
     elif cv2 is not None:
         cap = cv2.VideoCapture(str(p))
@@ -31,21 +37,25 @@ def load_video(path):
         fps = float(cap.get(cv2.CAP_PROP_FPS) or 16.0)
         if fps <= 0:
             fps = 16.0
-        frames = []
         while True:
             ok, bgr = cap.read()
             if not ok:
                 break
-            rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-            frames.append(np.asarray(rgb, dtype=np.float32) / 255.0)
+            frames_u8.append(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
         cap.release()
     else:
         raise ImportError("Neither imageio nor cv2 is available for video loading")
 
-    if not frames:
+    if not frames_u8:
         raise ValueError(f"Empty video: {p}")
-    arr = np.stack(frames, axis=0)
-    n, h, w, _ = arr.shape
+    n = len(frames_u8)
+    h, w, _ = frames_u8[0].shape
+    arr = np.empty((n, h, w, 3), dtype=np.float32)
+    scale = np.float32(1.0 / 255.0)
+    for i in range(n):
+        np.multiply(frames_u8[i], scale, out=arr[i], casting="unsafe")
+        frames_u8[i] = None
+    frames_u8.clear()
     meta = {
         "fps": fps,
         "width": int(w),

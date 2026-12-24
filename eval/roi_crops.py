@@ -77,12 +77,15 @@ def detect_roi_boxes(
     hw = side // 2
 
     if n >= 2:
-        motion = np.abs(frames[1:] - frames[:-1]).mean(axis=(0, 3))
+        motion = np.zeros((h, w), dtype=np.float32)
+        for i in range(1, n):
+            motion += np.abs(frames[i] - frames[i - 1]).mean(axis=2)
+        motion /= float(n - 1)
     else:
         motion = np.zeros((h, w), dtype=np.float32)
 
-    lum = 0.299 * frames[..., 0] + 0.587 * frames[..., 1] + 0.114 * frames[..., 2]
-    mid_lum = lum[n // 2]
+    mid_fr = frames[n // 2]
+    mid_lum = 0.299 * mid_fr[..., 0] + 0.587 * mid_fr[..., 1] + 0.114 * mid_fr[..., 2]
     gx = np.abs(np.diff(mid_lum, axis=1, prepend=mid_lum[:, :1]))
     gy = np.abs(np.diff(mid_lum, axis=0, prepend=mid_lum[:1, :]))
     detail = gx + gy
