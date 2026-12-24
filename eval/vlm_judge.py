@@ -34,6 +34,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+_IMPORT_CACHE_KEY: tuple[str, float] | None = None
 _IMPORT_CACHE: dict[str, Any] | None = None
 _SPEND_USD = 0.0
 _DOTENV_LOADED = False
@@ -308,7 +309,7 @@ def _call_codex_cli(model: str, prompt: str, img_paths: list[Path]) -> tuple[str
             "SYSTEMROOT", "WINDIR", "PATH", "PATHEXT", "COMSPEC", "HOME", "USER", "USERPROFILE",
             "LOCALAPPDATA", "APPDATA", "TMP", "TEMP", "TMPDIR", "PROGRAMFILES", "PROGRAMDATA",
             "LANG", "LC_ALL", "CODEX_HOME", "OPENAI_API_KEY", "OPENAI_BASE_URL",
-            "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
+            "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY",
         }
         env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
         proc = subprocess.run(
@@ -339,7 +340,7 @@ def score_with_vlm(
     usd_budget: float | None = None,
     cache_dir: str | Path | None = None,
 ) -> dict[str, Any]:
-    global _IMPORT_CACHE, _SPEND_USD
+    global _IMPORT_CACHE, _IMPORT_CACHE_KEY, _SPEND_USD
     _load_local_dotenv()
     roi_str = str(roi_panel_path) if roi_panel_path else None
     ba_str = str(before_after_path) if before_after_path else None
@@ -369,9 +370,12 @@ def score_with_vlm(
         imp_path = os.environ.get("VLM_IMPORT_JSON", "")
         if not imp_path or not os.path.exists(imp_path):
             return _attach_paths({"status": "skipped_missing_vlm_import", "contact_sheet": str(contact_sheet_path)})
-        if _IMPORT_CACHE is None:
-            raw_imp = json.loads(Path(imp_path).read_text(encoding="utf-8"))
+        imp_resolved = Path(imp_path).expanduser().resolve()
+        cache_key = (str(imp_resolved), imp_resolved.stat().st_mtime)
+        if _IMPORT_CACHE is None or _IMPORT_CACHE_KEY != cache_key:
+            raw_imp = json.loads(imp_resolved.read_text(encoding="utf-8"))
             _IMPORT_CACHE = raw_imp.get("entries", raw_imp) if isinstance(raw_imp, dict) else {}
+            _IMPORT_CACHE_KEY = cache_key
         key_turn = f"{task['task_id']}_t{turn['turn_id']}"
         entry = _IMPORT_CACHE.get(key_turn) or _IMPORT_CACHE.get(task["task_id"])
         if not entry:

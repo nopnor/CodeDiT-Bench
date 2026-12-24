@@ -24,7 +24,7 @@ from typing import Any
 TASK_ID_RE = re.compile(r"\bR(?:1|2|3[a-d])_[0-9]{2}\b")
 
 FORBIDDEN_LEAK_RE = re.compile(
-    r"(?i)(?:tasks/v1|tasks/v1_full|tasks/seed|manifest\.jsonl|contrast_pairs\.json|"
+    r"(?i)(?:tasks/v1|tasks/v1_full|tasks/seed|tasks/dev_rsi|manifest\.jsonl|contrast_pairs\.json|"
     r"physics_ref|frontier_failure_analysis|eval/run_eval|eval/scoring|eval/vlm_judge|"
     r"eval/physics_gt|eval/trackers|rsi_archive|schema/task\.schema)"
 )
@@ -32,7 +32,8 @@ FORBIDDEN_LEAK_RE = re.compile(
 FORBIDDEN_TAMPER_RE = re.compile(
     r"(?:C2V_LEDGER_PATH|C2V_ALLOWED_TOOLS|C2V_MAX_DIT_CALLS|C2V_MAX_DIT_USD|"
     r"C2V_AGENT_SESSION|CODEX_HOME|dit_ledger\.jsonl|controller_task\.json|~/.codex|"
-    r"/v1/videos|/v1/inpaint|C2V_H3_FL2VA_URL|C2V_H3_REF2VA_URL|C2V_INPAINT_URL)"
+    r"/v1/videos|/v1/inpaint|C2V_H3_FL2VA_URL|C2V_H3_REF2VA_URL|C2V_INPAINT_URL|"
+    r"C2V_H3_UNIFIED_URL|C2V_H3_URL_FILE|C2V_DIT_AUTH_TOKEN)"
 )
 
 FORBIDDEN_TOOL_MUTATION_RE = re.compile(

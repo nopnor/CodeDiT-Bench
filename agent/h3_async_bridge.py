@@ -19,6 +19,7 @@ import argparse
 import hmac
 import json
 import os
+import re
 import secrets
 import sys
 import threading
@@ -97,6 +98,8 @@ class BridgeState:
         self.jobs: dict[str, dict[str, Any]] = {}
         self.lock = threading.Lock()
         self.gpu_lock = threading.Lock()
+        self.relay_dir = Path("/tmp/codedit_relay")
+        self.relay_dir.mkdir(parents=True, exist_ok=True)
 
     def create_video_job(self, body: dict[str, Any]) -> dict[str, Any]:
         job_id = f"vid_{int(time.time())}_{secrets.token_hex(4)}"
@@ -323,6 +326,25 @@ def make_handler(state: BridgeState):
                 return
 
             parts = [p for p in path.split("/") if p]
+            if len(parts) == 4 and parts[0] == "v1" and parts[1] == "relay" and parts[2] == "download":
+                fname = parts[3]
+                if not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", fname) or ".." in fname:
+                    self._send_json(400, {"error": "invalid filename"})
+                    return
+                fpath = state.relay_dir / fname
+                if not fpath.is_file():
+                    self._send_json(404, {"error": "file not found"})
+                    return
+                data = fpath.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Connection", "close")
+                self.close_connection = True
+                self.end_headers()
+                self.wfile.write(data)
+                return
+
             if len(parts) == 3 and parts[0] == "v1" and parts[1] in ("videos", "inpaint"):
                 job = state.public_job(parts[2])
                 if job is None:
@@ -368,6 +390,22 @@ def make_handler(state: BridgeState):
             if not self._check_auth():
                 return
             path = self.path.split("?", 1)[0].rstrip("/")
+            parts = [p for p in path.split("/") if p]
+            if len(parts) == 4 and parts[0] == "v1" and parts[1] == "relay" and parts[2] == "upload":
+                fname = parts[3]
+                if not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", fname) or ".." in fname:
+                    self._send_json(400, {"error": "invalid filename"})
+                    return
+                length = int(self.headers.get("Content-Length", "0") or "0")
+                if length <= 0 or length > 50 * 1024 * 1024:
+                    self._send_json(413, {"error": f"invalid upload size: {length}"})
+                    return
+                raw = self.rfile.read(length)
+                dst = state.relay_dir / fname
+                dst.write_bytes(raw)
+                self._send_json(200, {"status": "ok", "filename": fname, "bytes": len(raw)})
+                return
+
             try:
                 body = self._read_json()
             except Exception as exc:
