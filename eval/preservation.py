@@ -13,13 +13,30 @@ from scipy import ndimage
 
 def psnr(a, b, mask=None):
     a, b = np.asarray(a, dtype=np.float32), np.asarray(b, dtype=np.float32)
-    diff2 = (a - b) ** 2
-    if mask is not None:
-        m = np.broadcast_to(mask[..., None], diff2.shape)
-        vals = diff2[m]
-        mse = float(vals.mean()) if vals.size else 0.0
+    if a.ndim == 4:
+        sq_sum = 0.0
+        count = 0
+        c = a.shape[-1]
+        for i in range(len(a)):
+            d = a[i] - b[i]
+            if mask is not None:
+                mi = mask[i] if mask.ndim == 3 else mask
+                if mi.any():
+                    vals = d[mi]
+                    sq_sum += float(np.sum(vals * vals, dtype=np.float64))
+                    count += int(vals.size)
+            else:
+                sq_sum += float(np.sum(d * d, dtype=np.float64))
+                count += int(d.size)
+        mse = (sq_sum / count) if count > 0 else 0.0
     else:
-        mse = float(diff2.mean())
+        diff2 = (a - b) ** 2
+        if mask is not None:
+            m = np.broadcast_to(mask[..., None], diff2.shape)
+            vals = diff2[m]
+            mse = float(vals.mean()) if vals.size else 0.0
+        else:
+            mse = float(diff2.mean())
     if mse <= 1e-12:
         return 60.0
     return float(10.0 * math.log10(1.0 / mse))
@@ -43,9 +60,18 @@ def ssim_frame(a, b, sigma=1.5):
     return float(np.mean(vals))
 
 
-def infer_edit_mask(prev_frames, curr_frames, q=0.90, dilate_px=12):
+def _framewise_rgb_l1(a, b):
+    n, h, w = a.shape[:3]
+    out = np.empty((n, h, w), dtype=np.float32)
+    for i in range(n):
+        out[i] = np.abs(a[i] - b[i]).mean(axis=-1)
+    return out
+
+
+def infer_edit_mask(prev_frames, curr_frames, q=0.90, dilate_px=12, diff=None):
     """Infer approximate localized edit box/mask from top-(1-q) largest changes."""
-    diff = np.abs(curr_frames - prev_frames).mean(axis=-1)  # [N, H, W]
+    if diff is None:
+        diff = _framewise_rgb_l1(curr_frames, prev_frames)  # [N, H, W]
     thr = max(0.06, float(np.quantile(diff, q)))
     raw = diff > thr
     st = np.ones((2 * dilate_px + 1, 2 * dilate_px + 1), dtype=bool)
@@ -91,11 +117,11 @@ def eval_preservation(prev_frames, curr_frames, edit_mask=None, delta=0.05, psnr
 
     full_psnr = psnr(a, b)
     full_ssim = float(np.mean([ssim_frame(a[f], b[f]) for f in range(0, n, max(1, n // 12))]))
-    diff_rgb = np.abs(a - b).mean(axis=-1)
+    diff_rgb = _framewise_rgb_l1(a, b)
     full_ucr = float((diff_rgb > delta).mean())
 
     if edit_mask is None:
-        edit_mask = infer_edit_mask(a, b)
+        edit_mask = infer_edit_mask(a, b, diff=diff_rgb)
         mask_source = "auto_inferred"
     else:
         edit_mask = np.asarray(edit_mask, dtype=bool)

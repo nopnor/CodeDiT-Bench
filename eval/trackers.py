@@ -83,12 +83,17 @@ def track_colors(frames, colors, min_px=120):
 def eval_video_basic(frames):
     """Deterministic low-level visual signal diagnostics (no network/VLM bias)."""
     v = np.asarray(frames, dtype=np.float32)
-    if len(v) < 2:
+    n = len(v)
+    if n < 2:
         return {"temporal_flicker_l1": 0.0, "motion_smoothness": 1.0, "dynamic_pixel_fraction": 0.0}
-    diff = np.abs(v[1:] - v[:-1])
-    per_frame_l1 = diff.mean(axis=(1, 2, 3))
+    per_frame_l1 = np.empty(n - 1, dtype=np.float64)
+    dyn_sum = 0.0
+    for i in range(1, n):
+        d = np.abs(v[i] - v[i - 1])
+        per_frame_l1[i - 1] = float(d.mean())
+        dyn_sum += float((d.mean(axis=-1) > 0.04).mean())
     temporal_flicker = float(per_frame_l1.mean())
-    dyn_frac = float((diff.mean(axis=-1) > 0.04).mean())
+    dyn_frac = float(dyn_sum / (n - 1))
     if len(per_frame_l1) >= 2:
         accel_var = float(np.std(np.diff(per_frame_l1)))
         smoothness = float(1.0 / (1.0 + 10.0 * accel_var))

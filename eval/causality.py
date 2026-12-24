@@ -97,7 +97,9 @@ def eval_coupled_response(
     pixel_delta = float(spec.get("pixel_delta", 0.05))
     min_selectivity = float(spec.get("min_selectivity_ratio", 1.5))
 
-    diff_rgb = np.abs(b - a).mean(axis=-1)  # [N, H, W]
+    diff_rgb = np.empty((n, h, w), dtype=np.float32)
+    for i in range(n):
+        diff_rgb[i] = np.abs(b[i] - a[i]).mean(axis=-1)
     resp_l1 = float(diff_rgb[:, resp_mask].mean()) if resp_mask.any() else 0.0
     inv_l1 = float(diff_rgb[:, inv_mask].mean()) if inv_mask.any() else 0.0
     inv_ucr = float((diff_rgb[:, inv_mask] > pixel_delta).mean()) if inv_mask.any() else 0.0
@@ -138,8 +140,8 @@ def eval_coupled_response(
         min_ratio = float(spec.get("min_energy_ratio", 1.25))
         if n < 2:
             return {"status": "too_few_frames_for_motion_energy", "passed": False}
-        ea = float(np.abs(a[1:] - a[:-1]).mean(axis=-1)[:, resp_mask].mean())
-        eb = float(np.abs(b[1:] - b[:-1]).mean(axis=-1)[:, resp_mask].mean())
+        ea = float(np.mean([np.abs(a[i] - a[i - 1]).mean(axis=-1)[resp_mask].mean() for i in range(1, n)]))
+        eb = float(np.mean([np.abs(b[i] - b[i - 1]).mean(axis=-1)[resp_mask].mean() for i in range(1, n)]))
         ratio = eb / max(ea, 1e-4)
         effect_metric = ratio
         if expected_sign >= 0:
