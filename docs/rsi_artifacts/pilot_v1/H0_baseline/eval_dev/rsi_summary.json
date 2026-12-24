@@ -1,0 +1,97 @@
+{
+  "n_evaluated": 3,
+  "rank_key": [
+    true,
+    3,
+    0.333333,
+    0.333333,
+    -0.666667,
+    0.451667,
+    0.268667,
+    0.0,
+    0.0
+  ],
+  "metrics": {
+    "coverage_ok": true,
+    "joint_pass_rate": 0.333333,
+    "zero_violation_rate": 0.333333,
+    "mean_violations": 0.6667,
+    "mean_bottleneck_score": 0.451667,
+    "mean_joint_or_track1": 0.268667,
+    "mean_dit_pixel_fraction": -0.0,
+    "mean_dit_calls": -0.0
+  },
+  "bottleneck_counts": {
+    "precision": 2,
+    "presentation": 1
+  },
+  "violation_counts": {
+    "c1": 2
+  },
+  "weak_records": [
+    {
+      "task_id": "R1_05",
+      "turn_id": 1,
+      "workflow": "C",
+      "track1_pass_rate": 0.0,
+      "joint_pass": false,
+      "joint_score": 0.0,
+      "bottleneck_axis": "precision",
+      "axis_gaps": {
+        "precision": 0.6,
+        "presentation": 0.06,
+        "temporal": 0.0093,
+        "seam": 0.0,
+        "preservation": 0.0,
+        "causality": 0.0
+      },
+      "constraint_violations": [
+        "c1"
+      ],
+      "failed_track1_checks": [
+        "c1"
+      ],
+      "failed_rubrics": [
+        "r3",
+        "r4"
+      ],
+      "actionable_diagnosis": "Bottleneck=precision (gap=0.600). Violations: c1. Failed Track-1: c1. Failed rubrics: r3, r4.",
+      "contact_sheet": "reports/pilot_rsi_H0_baseline/contacts/R1_05_t1_C.png",
+      "roi_panel": "reports/pilot_rsi_H0_baseline/contacts/R1_05_t1_C_roi.png",
+      "before_after_panel": null
+    },
+    {
+      "task_id": "R3d_01",
+      "turn_id": 1,
+      "workflow": "C",
+      "track1_pass_rate": 0.0,
+      "joint_pass": false,
+      "joint_score": 0.0,
+      "bottleneck_axis": "presentation",
+      "axis_gaps": {
+        "precision": 0.6667,
+        "presentation": 0.92,
+        "temporal": 0.0509,
+        "seam": 0.8,
+        "preservation": 0.0,
+        "causality": 0.0
+      },
+      "constraint_violations": [
+        "c1"
+      ],
+      "failed_track1_checks": [
+        "c1"
+      ],
+      "failed_rubrics": [
+        "r1",
+        "r2",
+        "r4",
+        "r5"
+      ],
+      "actionable_diagnosis": "Bottleneck=presentation (gap=0.920). Violations: c1. Failed Track-1: c1. Failed rubrics: r1, r2, r4, r5.",
+      "contact_sheet": "reports/pilot_rsi_H0_baseline/contacts/R3d_01_t1_C.png",
+      "roi_panel": "reports/pilot_rsi_H0_baseline/contacts/R3d_01_t1_C_roi.png",
+      "before_after_panel": null
+    }
+  ]
+}

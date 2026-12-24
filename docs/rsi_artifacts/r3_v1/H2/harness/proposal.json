@@ -1,0 +1,15 @@
+{
+  "candidate_id": "H2",
+  "parent_id": "H0_baseline",
+  "target_bottleneck_axis": "presentation",
+  "hypothesis": "The parent repeatedly chose drawing primitives for photographic subjects and treated successful encoding plus small contact sheets as sufficient verification. The organic sequence uses outlined petal discs; the instrument loads a supplied dial but redraws its face, with overlapping text; the measured-motion scene changes supplied geometry and introduces a discontinuous, invented stopping phase. The photographic pour preserves readable telemetry but leaves material/motion and integration defects unresolved. The follow-up rebuilds the scene rather than enforcing protected regions. Routing appearance and exact controls to separate layers, requiring a native-size appearance preview and a decoded motion preview before committing to full rendering, and measuring final motion/preservation should improve presentation without sacrificing constraints. This is falsified if the candidate fails to exceed the parent's 0.318 mean bottleneck score and 0.1653 mean score while maintaining at least 0.60 zero-violation rate and full output coverage. The recent lineage's frozen outputs and interrupted generation motivate bounded checkpoints and explicit dynamic-region checks rather than simply adding more generation instructions.",
+  "changes_summary": [
+    "Replace neutral tool listing with request-pattern routing and three concrete checkpoints: contract, appearance plus motion preview, and final decoded review.",
+    "Add six reusable workflows for organic transitions, photographic instruments, footage/HUD, quantitative physics, local edits, and deterministic precision graphics.",
+    "Keep supplied assets in the actual render path; maintain shared coordinate/time maps and protect precise layers from appearance generation.",
+    "Add pure-local helpers for decoded-video review, native ROI crops, motion residuals, masked composition, and protected-pixel comparisons.",
+    "Require predeclared edit masks, protected text checks, and actual prior-output comparisons; retain a complete candidate while repairing defects.",
+    "Prevent frozen fallbacks, endpoint popping, unverified retiming, unsupported tool flags, and cancellation of healthy generation solely because it is slow."
+  ],
+  "expected_impact": "Primary expected gains are presentation and seam quality on photographic and organic scenes. Secondary gains are precision and preservation from actual asset reuse, calibrated motion checks, and masked edits. Full coverage and zero-violation rate are non-regression gates; dynamic-ROI review specifically guards against the recent temporal regression. Joint pass should improve only when all required axes are satisfied. Generation count may rise selectively, but no call-count or pixel-fraction quota is imposed. These are predictions, not measured H2 results."
+}

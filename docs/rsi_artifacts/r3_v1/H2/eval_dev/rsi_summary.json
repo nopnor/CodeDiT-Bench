@@ -1,0 +1,150 @@
+{
+  "n_evaluated": 4,
+  "rank_key": [
+    false,
+    4,
+    0.0,
+    0.25,
+    -0.75,
+    0.45625,
+    0.00875,
+    -0.5,
+    -0.5
+  ],
+  "metrics": {
+    "coverage_ok": false,
+    "joint_pass_rate": 0.0,
+    "zero_violation_rate": 0.25,
+    "mean_violations": 0.75,
+    "mean_bottleneck_score": 0.45625,
+    "mean_joint_or_track1": 0.00875,
+    "mean_dit_pixel_fraction": 0.5,
+    "mean_dit_calls": 0.5
+  },
+  "bottleneck_counts": {
+    "precision": 2,
+    "seam": 2
+  },
+  "violation_counts": {
+    "c1": 2,
+    "invalid_baseline": 1
+  },
+  "weak_records": [
+    {
+      "task_id": "R3a_01",
+      "turn_id": 1,
+      "workflow": "H1",
+      "track1_pass_rate": 0.5,
+      "joint_pass": false,
+      "joint_score": 0.0,
+      "bottleneck_axis": "precision",
+      "axis_gaps": {
+        "precision": 0.375,
+        "presentation": 0.12,
+        "temporal": 0.0564,
+        "seam": 0.05,
+        "preservation": 0.0,
+        "causality": 0.0
+      },
+      "constraint_violations": [
+        "c1"
+      ],
+      "failed_track1_checks": [
+        "c1"
+      ],
+      "failed_rubrics": [
+        "r3"
+      ],
+      "actionable_diagnosis": "Bottleneck=precision (gap=0.375). Violations: c1. Failed Track-1: c1. Failed rubrics: r3.",
+      "contact_sheet": "reports/r3_rsi_H2/contacts/R3a_01_t1_H1.png",
+      "roi_panel": "reports/r3_rsi_H2/contacts/R3a_01_t1_H1_roi.png",
+      "before_after_panel": null
+    },
+    {
+      "task_id": "R3c_01",
+      "turn_id": 1,
+      "workflow": "H1",
+      "track1_pass_rate": 1.0,
+      "joint_pass": false,
+      "joint_score": 0.035,
+      "bottleneck_axis": "seam",
+      "axis_gaps": {
+        "precision": 0.0833,
+        "presentation": 0.23,
+        "temporal": 0.0827,
+        "seam": 0.95,
+        "preservation": 0.0,
+        "causality": 0.0
+      },
+      "constraint_violations": [],
+      "failed_track1_checks": [],
+      "failed_rubrics": [
+        "r1",
+        "r3"
+      ],
+      "actionable_diagnosis": "Bottleneck=seam (gap=0.950). Failed rubrics: r1, r3.",
+      "contact_sheet": "reports/r3_rsi_H2/contacts/R3c_01_t1_H1.png",
+      "roi_panel": "reports/r3_rsi_H2/contacts/R3c_01_t1_H1_roi.png",
+      "before_after_panel": null
+    },
+    {
+      "task_id": "R3c_01",
+      "turn_id": 2,
+      "workflow": "C",
+      "track1_pass_rate": 1.0,
+      "joint_pass": false,
+      "joint_score": 0.0,
+      "bottleneck_axis": "seam",
+      "axis_gaps": {
+        "precision": 0.0,
+        "presentation": 0.12,
+        "temporal": 0.0851,
+        "seam": 0.35,
+        "preservation": 0.0,
+        "causality": 0.0
+      },
+      "constraint_violations": [
+        "invalid_baseline"
+      ],
+      "failed_track1_checks": [],
+      "failed_rubrics": [
+        "r5"
+      ],
+      "actionable_diagnosis": "Bottleneck=seam (gap=0.350). Violations: invalid_baseline. Failed rubrics: r5.",
+      "contact_sheet": "reports/r3_rsi_H2/contacts/R3c_01_t2_C.png",
+      "roi_panel": "reports/r3_rsi_H2/contacts/R3c_01_t2_C_roi.png",
+      "before_after_panel": "reports/r3_rsi_H2/contacts/R3c_01_t2_C_before_after.png"
+    },
+    {
+      "task_id": "R3d_01",
+      "turn_id": 1,
+      "workflow": "C",
+      "track1_pass_rate": 0.0,
+      "joint_pass": false,
+      "joint_score": 0.0,
+      "bottleneck_axis": "precision",
+      "axis_gaps": {
+        "precision": 0.5,
+        "presentation": 0.45,
+        "temporal": 0.044,
+        "seam": 0.2,
+        "preservation": 0.0,
+        "causality": 0.0
+      },
+      "constraint_violations": [
+        "c1"
+      ],
+      "failed_track1_checks": [
+        "c1"
+      ],
+      "failed_rubrics": [
+        "r4",
+        "r5"
+      ],
+      "actionable_diagnosis": "Bottleneck=precision (gap=0.500). Violations: c1. Failed Track-1: c1. Failed rubrics: r4, r5.",
+      "contact_sheet": "reports/r3_rsi_H2/contacts/R3d_01_t1_C.png",
+      "roi_panel": "reports/r3_rsi_H2/contacts/R3d_01_t1_C_roi.png",
+      "before_after_panel": null
+    }
+  ]
+}

@@ -1,0 +1,156 @@
+{
+  "n_evaluated": 5,
+  "rank_key": [
+    true,
+    5,
+    0.2,
+    0.4,
+    -0.8,
+    0.315,
+    0.16706,
+    -0.8,
+    -0.8
+  ],
+  "metrics": {
+    "coverage_ok": true,
+    "joint_pass_rate": 0.2,
+    "zero_violation_rate": 0.4,
+    "mean_violations": 0.8,
+    "mean_bottleneck_score": 0.315,
+    "mean_joint_or_track1": 0.16706,
+    "mean_dit_pixel_fraction": 0.8,
+    "mean_dit_calls": 0.8
+  },
+  "bottleneck_counts": {
+    "seam": 4,
+    "precision": 1
+  },
+  "violation_counts": {
+    "c1": 2,
+    "c3": 1,
+    "invalid_baseline": 1
+  },
+  "weak_records": [
+    {
+      "task_id": "R3b_01",
+      "turn_id": 1,
+      "workflow": "H4",
+      "track1_pass_rate": null,
+      "joint_pass": false,
+      "joint_score": 0.0537,
+      "bottleneck_axis": "seam",
+      "axis_gaps": {
+        "precision": 0.0,
+        "presentation": 0.88,
+        "temporal": 0.1249,
+        "seam": 0.9,
+        "preservation": 0.0,
+        "causality": 0.0
+      },
+      "constraint_violations": [],
+      "failed_track1_checks": [],
+      "failed_rubrics": [
+        "r3",
+        "r4"
+      ],
+      "actionable_diagnosis": "Bottleneck=seam (gap=0.900). Failed rubrics: r3, r4.",
+      "contact_sheet": "reports/r3_rsi_H3/contacts/R3b_01_t1_H4.png",
+      "roi_panel": "reports/r3_rsi_H3/contacts/R3b_01_t1_H4_roi.png",
+      "before_after_panel": null
+    },
+    {
+      "task_id": "R3c_01",
+      "turn_id": 1,
+      "workflow": "H1",
+      "track1_pass_rate": 0.0,
+      "joint_pass": false,
+      "joint_score": 0.0,
+      "bottleneck_axis": "seam",
+      "axis_gaps": {
+        "precision": 0.5833,
+        "presentation": 0.07,
+        "temporal": 0.0539,
+        "seam": 0.9,
+        "preservation": 0.0,
+        "causality": 0.0
+      },
+      "constraint_violations": [
+        "c1"
+      ],
+      "failed_track1_checks": [
+        "c1"
+      ],
+      "failed_rubrics": [
+        "r2",
+        "r3"
+      ],
+      "actionable_diagnosis": "Bottleneck=seam (gap=0.900). Violations: c1. Failed Track-1: c1. Failed rubrics: r2, r3.",
+      "contact_sheet": "reports/r3_rsi_H3/contacts/R3c_01_t1_H1.png",
+      "roi_panel": "reports/r3_rsi_H3/contacts/R3c_01_t1_H1_roi.png",
+      "before_after_panel": null
+    },
+    {
+      "task_id": "R3c_01",
+      "turn_id": 2,
+      "workflow": "C",
+      "track1_pass_rate": 0.5,
+      "joint_pass": false,
+      "joint_score": 0.0,
+      "bottleneck_axis": "seam",
+      "axis_gaps": {
+        "precision": 0.625,
+        "presentation": 0.13,
+        "temporal": 0.055,
+        "seam": 0.65,
+        "preservation": 0.0,
+        "causality": 0.0
+      },
+      "constraint_violations": [
+        "c3",
+        "invalid_baseline"
+      ],
+      "failed_track1_checks": [
+        "c3"
+      ],
+      "failed_rubrics": [
+        "r1",
+        "r5"
+      ],
+      "actionable_diagnosis": "Bottleneck=seam (gap=0.650). Violations: c3, invalid_baseline. Failed Track-1: c3. Failed rubrics: r1, r5.",
+      "contact_sheet": "reports/r3_rsi_H3/contacts/R3c_01_t2_C.png",
+      "roi_panel": "reports/r3_rsi_H3/contacts/R3c_01_t2_C_roi.png",
+      "before_after_panel": "reports/r3_rsi_H3/contacts/R3c_01_t2_C_before_after.png"
+    },
+    {
+      "task_id": "R3d_01",
+      "turn_id": 1,
+      "workflow": "H2",
+      "track1_pass_rate": 0.0,
+      "joint_pass": false,
+      "joint_score": 0.0,
+      "bottleneck_axis": "seam",
+      "axis_gaps": {
+        "precision": 0.5,
+        "presentation": 0.28,
+        "temporal": 0.0216,
+        "seam": 0.85,
+        "preservation": 0.0,
+        "causality": 0.0
+      },
+      "constraint_violations": [
+        "c1"
+      ],
+      "failed_track1_checks": [
+        "c1"
+      ],
+      "failed_rubrics": [
+        "r4",
+        "r5"
+      ],
+      "actionable_diagnosis": "Bottleneck=seam (gap=0.850). Violations: c1. Failed Track-1: c1. Failed rubrics: r4, r5.",
+      "contact_sheet": "reports/r3_rsi_H3/contacts/R3d_01_t1_H2.png",
+      "roi_panel": "reports/r3_rsi_H3/contacts/R3d_01_t1_H2_roi.png",
+      "before_after_panel": null
+    }
+  ]
+}

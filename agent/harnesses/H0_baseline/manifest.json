@@ -1,0 +1,8 @@
+{
+  "harness_id": "H0_baseline",
+  "version": "1.0",
+  "parent_id": null,
+  "profile": "h0",
+  "description": "Zero-prior neutral baseline harness: lists available local coding, 3D, media, and DiT tools without workflow strategy hints or task-specific priors.",
+  "hypothesis": "Establish unguided baseline capability across R1 (Pure-Code), R2 (Pure-DiT), and R3 (Hybrid / multi-turn) regimes before RSI evolution."
+}

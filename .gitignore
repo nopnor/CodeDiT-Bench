@@ -1,6 +1,8 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.venv/
+.venv-blender-mcp/
 .env
 cache/
 .DS_Store
@@ -8,6 +10,8 @@ Thumbs.db
 runs/
 reports/
 submissions/
+rsi_archive/
+rsi_archive*/
 audit/diag_validation/submissions/
 *.mp4
 !docs/h3_samples/*.mp4
