@@ -15,7 +15,7 @@
     "coupling_level": "keyframe",
     "duration_tier": "8-10s",
     "edit_turns": 1,
-    "asset_type": "ref_image"
+    "asset_type": "text_only"
   },
   "title": "Centered architectural portal glide between two locked frames",
   "video": {
@@ -117,9 +117,5 @@
       "D"
     ],
     "rationale": "Keyframe-locked architectural framing + seamless DiT traversal."
-  },
-  "asset_ids": [
-    "A_img_start_blueprint",
-    "A_img_end_logo_lock"
-  ]
+  }
 }
