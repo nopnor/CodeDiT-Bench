@@ -20,9 +20,24 @@ from typing import Any, Callable
 import httpx
 
 _UNIFIED_FALLBACK = os.environ.get("C2V_H3_UNIFIED_URL", "")
+if not _UNIFIED_FALLBACK and os.environ.get("C2V_H3_URL_FILE", "").strip():
+    _uf = Path(os.environ["C2V_H3_URL_FILE"].strip()).expanduser()
+    if _uf.is_file():
+        _UNIFIED_FALLBACK = _uf.read_text(encoding="utf-8").strip()
 DEFAULT_H3_FL2VA_URL = os.environ.get("C2V_H3_FL2VA_URL", "") or _UNIFIED_FALLBACK
 DEFAULT_H3_REF2VA_URL = os.environ.get("C2V_H3_REF2VA_URL", "") or _UNIFIED_FALLBACK
 DEFAULT_INPAINT_URL = os.environ.get("C2V_INPAINT_URL", "") or _UNIFIED_FALLBACK
+
+
+def _resolve_dynamic_url(fallback_url: str) -> str:
+    url_file = os.environ.get("C2V_H3_URL_FILE", "").strip()
+    if url_file:
+        p = Path(url_file).expanduser()
+        if p.is_file():
+            txt = p.read_text(encoding="utf-8").strip()
+            if txt:
+                return txt.rstrip("/")
+    return fallback_url.rstrip("/")
 
 
 def _httpx_client(base_url: str, timeout: Any) -> httpx.Client:
@@ -119,10 +134,14 @@ class MiniMaxH3Client:
     def __init__(self, base_url: str, timeout_s: float = 1200.0, poll_interval_s: float = 4.0) -> None:
         if not base_url:
             raise ValueError("MiniMaxH3Client requires a non-empty base_url")
-        self.base_url = base_url.rstrip("/")
+        self._base_url = base_url.rstrip("/")
         self.timeout_s = timeout_s
         self.poll_interval_s = poll_interval_s
         self._unified_flag: bool | None = None
+
+    @property
+    def base_url(self) -> str:
+        return _resolve_dynamic_url(self._base_url)
 
     def health(self) -> dict[str, Any]:
         with _httpx_client(self.base_url, timeout=10.0) as client:
@@ -360,9 +379,13 @@ class VideoInpaintClient:
     def __init__(self, base_url: str, timeout_s: float = 1200.0, poll_interval_s: float = 4.0) -> None:
         if not base_url:
             raise ValueError("VideoInpaintClient requires a non-empty base_url")
-        self.base_url = base_url.rstrip("/")
+        self._base_url = base_url.rstrip("/")
         self.timeout_s = timeout_s
         self.poll_interval_s = poll_interval_s
+
+    @property
+    def base_url(self) -> str:
+        return _resolve_dynamic_url(self._base_url)
 
     def health(self) -> dict[str, Any]:
         with _httpx_client(self.base_url, timeout=10.0) as client:
