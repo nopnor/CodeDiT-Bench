@@ -2,8 +2,9 @@
 
 Benchmark for mapping the **capability boundary of Pure Code vs. Pure DiT vs. Code+DiT Hybrid** across 2026 frontier video-generation systems.
 
-- **Task Suites**: `tasks/seed/` (**8** aligned smoke-test tasks) · `tasks/v1/` (**60** core tasks, 8 contrast pairs) · `tasks/v1_full/` (**120** full tasks, 16 contrast pairs) · **12** SHA-256 verified multimodal assets (`assets/`).
-- **Zero-Leakage Public Manifests**: `tasks/{seed,v1,v1_full}/manifest_public.jsonl` strips all internal labels/rubrics/GT (`regime`, `subtask`, `axes`, `metrics`, `constraints`, `rubrics`, `physics_ref`, `frontier_failure_analysis`, `hypothesis`).
+- **Task Suites**: `tasks/seed/` (**8** aligned smoke-test tasks) · `tasks/dev_rsi/` (**15** RSI dev tasks drawn strictly from `v1_full \ v1`, covering all 11 subtasks with 0 overlap with `v1`) · `tasks/v1/` (**60** core held-out tasks, 8 contrast pairs) · `tasks/v1_full/` (**120** full tasks, 16 contrast pairs) · **12** SHA-256 verified multimodal assets (`assets/`).
+- **Zero-Leakage Public Manifests**: `tasks/{seed,dev_rsi,v1,v1_full}/manifest_public.jsonl` strips all internal labels/rubrics/GT (`regime`, `subtask`, `axes`, `metrics`, `constraints`, `rubrics`, `physics_ref`, `frontier_failure_analysis`, `hypothesis`).
+- **Isolated Agent & Meta-Harness RSI (`agent/`, `rsi/`)**: Zero-leakage isolated Codex executor (`H0`, 6 fixed ablations, evolved harnesses) + de-spoiled Multimodal Meta-Harness RSI loop (`rsi.loop`, `rsi.proposer`, `rsi.critic_gate`, `rsi.archive`) with automatic `v1` held-out firewall. See [`docs/AGENT_AND_RSI_GUIDE.md`](docs/AGENT_AND_RSI_GUIDE.md).
 - **Unified Blind Evaluation (v3.2)**: Track-1 deterministic checks (OCR + temporal order, 5 RK4 physics models, cross-res multi-turn preservation) + standard video metrics (flow/sharpness/anomalies + optional CLIP/DINOv2) + calibrated blind VLM judge (`gpt-6.3-astra`, `codex_cli`, `gemini-4-carbon`, `claude-opus-5.5`) + symmetric bottleneck AND-gate (`rsi_feedback` & `lexicographic_rank_key`) + AB/BA 3-axis Pairwise BT-Elo arena.
 
 ```text

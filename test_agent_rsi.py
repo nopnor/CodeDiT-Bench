@@ -363,5 +363,134 @@ def test_rsi_loop_end_to_end_critic_retry_and_promotion() -> None:
         assert (td_p / "rsi_archive" / "H1" / "traces").is_dir()
 
 
+def test_dev_rsi_split_is_strictly_disjoint_from_v1_heldout() -> None:
+    v1_ids = {r["task_id"] for r in load_public_manifest(REPO_ROOT / "tasks" / "v1" / "manifest_public.jsonl")}
+    dev_ids = {r["task_id"] for r in load_public_manifest(REPO_ROOT / "tasks" / "dev_rsi" / "manifest_public.jsonl")}
+    assert len(v1_ids) == 60
+    assert len(dev_ids) == 15
+    assert v1_ids.isdisjoint(dev_ids), f"Leakage between dev_rsi and v1 heldout: {v1_ids & dev_ids}"
+    idx = json.loads((REPO_ROOT / "tasks" / "dev_rsi" / "seed_index.json").read_text(encoding="utf-8"))
+    assert idx["source_split"] == "v1_full"
+    assert idx["heldout_split"] == "v1"
+
+
+def test_proposer_prompt_is_de_spoiled_and_visual_attachments_round_robin() -> None:
+    from rsi.proposer import build_proposer_prompt, select_balanced_visual_attachments
+
+    with tempfile.TemporaryDirectory() as td:
+        archive = RSIArchive(Path(td) / "archive")
+        vdir = archive.root / "H0_baseline" / "visual_failures"
+        vdir.mkdir(parents=True)
+        # Create 2 plates per task across 4 tasks (alphabetically R3a..R3d)
+        rel_files = []
+        for tid in ("R3a_10", "R3b_09", "R3c_11", "R3d_10"):
+            for suffix in ("_t1_C.png", "_t1_C_roi.png"):
+                p = vdir / f"{tid}{suffix}"
+                p.write_bytes(b"fake_png")
+                rel_files.append(str(p.relative_to(archive.root)))
+
+        parent_entry = {
+            "candidate_id": "H0_baseline",
+            "parent_id": None,
+            "status": "promoted",
+            "metrics": {},
+            "bottleneck_counts": {},
+            "visual_failures": sorted(rel_files),
+        }
+        # Round-robin with budget=4 must cover ALL 4 distinct tasks (main plates first), NOT 2 tasks x 2!
+        picked = select_balanced_visual_attachments(archive, parent_entry, max_images=4)
+        picked_names = [p.name for p in picked]
+        assert len(picked_names) == 4
+        assert all("_roi" not in n for n in picked_names), f"Expected main plates first, got {picked_names}"
+        assert {n.split("_t")[0] for n in picked_names} == {"R3a_10", "R3b_09", "R3c_11", "R3d_10"}
+
+        # Verify Proposer prompt contains zero hardcoded domain skill names / workflow spoilers
+        archive._write_index({"schema_version": "1.0", "champion_id": "H0_baseline", "candidates": [parent_entry]})
+        prompt = build_proposer_prompt(
+            archive=archive,
+            parent_id="H0_baseline",
+            candidate_id="H1",
+            output_harness_dir=Path(td) / "stage",
+        )
+        for forbidden_spoiler in (
+            "photoreal_physics_proxy.md",
+            "photoreal_hud_compositing.md",
+            "keyframe_locked_morph.md",
+            "local_edit_preservation.md",
+            "cad_typography_precision.md",
+        ):
+            assert forbidden_spoiler not in prompt, f"Proposer prompt must not spoil skill name: {forbidden_spoiler}"
+
+
+def test_stage2_promotion_gate_blocks_regression() -> None:
+    """Candidate that improves on Dev (R3c_01) but regresses on Stage-2 (R3c_02) must NOT promote."""
+    def mock_proposer(*, prompt, archive_root, output_harness_dir, model=None, timeout_s=600, visual_attachments=None):
+        (output_harness_dir / "AGENTS_APPEND.md").write_text("STAGE2_TEST_CAND\n", encoding="utf-8")
+        prop = {
+            "hypothesis": "Candidate improves Dev but regresses on Stage-2",
+            "target_bottleneck_axis": "preservation",
+            "changes_summary": "Added STAGE2_TEST_CAND marker",
+        }
+        (output_harness_dir / "proposal.json").write_text(json.dumps(prop), encoding="utf-8")
+        return prop
+
+    def mock_executor(*, work_dir, prompt, env, events_path, last_msg_path, model, sandbox, timeout_s):
+        is_cand = "STAGE2_TEST_CAND" in (work_dir / "AGENTS.md").read_text(encoding="utf-8")
+        # Distinguish Stage-2 task (R1_05 has gear asset) from Dev task (R3c_01 has 2 turns / no gear asset)
+        is_stage2_task = (work_dir / "assets" / "planetary_gear_3to1.svg").is_file()
+        (work_dir / "script.py").write_text("print('ok')\n", encoding="utf-8")
+
+        if is_stage2_task:
+            if is_cand:
+                # Candidate fails to write a valid output on Stage-2 -> incomplete coverage regression!
+                pass
+            else:
+                _write_test_mp4(work_dir / "final.mp4", bg_rgb=(30, 36, 48))
+        else:
+            if (work_dir / "prev_turn.mp4").is_file():
+                bg = (30, 36, 48) if is_cand else (180, 120, 90)
+                _write_test_mp4(work_dir / "final.mp4", bg_rgb=bg, edit_box_rgb=(60, 190, 255))
+            else:
+                _write_test_mp4(work_dir / "final.mp4", bg_rgb=(30, 36, 48))
+
+        events_path.write_text(
+            json.dumps({"type": "turn.completed", "usage": {"input_tokens": 200, "cached_input_tokens": 0, "output_tokens": 50}})
+            + "\n",
+            encoding="utf-8",
+        )
+        last_msg_path.write_text("Done", encoding="utf-8")
+        return 0, False, ""
+
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        # Build a tiny 1-task Stage-2 promote split containing R1_05
+        p_dir = td_p / "promote_split"
+        p_dir.mkdir()
+        seed_rows = load_public_manifest(REPO_ROOT / "tasks" / "seed" / "manifest_public.jsonl")
+        r105_row = next(r for r in seed_rows if r["task_id"] == "R1_05")
+        (p_dir / "manifest_public.jsonl").write_text(json.dumps(r105_row) + "\n", encoding="utf-8")
+        (p_dir / "R1_05.json").write_text(
+            (REPO_ROOT / "tasks" / "v1" / "R1_05.json").read_text(encoding="utf-8"), encoding="utf-8"
+        )
+
+        res = run_rsi_loop(
+            archive_dir=td_p / "rsi_archive",
+            dev_tasks_dir=REPO_ROOT / "tasks" / "seed",
+            only_task_ids=["R3c_01"],
+            promote_tasks_dir=p_dir,
+            max_iters=1,
+            system_prefix="test_s2",
+            vlm_backend="none",
+            video_metrics_mode="fast",
+            runs_root=td_p / "runs",
+            submissions_root=td_p / "submissions",
+            reports_root=td_p / "reports",
+            agent_mode="pure_code",
+            executor_fn=mock_executor,
+            proposer_fn=mock_proposer,
+        )
+        assert res["champion_id"] == "H0_baseline", f"Stage-2 gate should block regressed H1, got {res}"
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))

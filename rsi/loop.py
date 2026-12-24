@@ -38,6 +38,114 @@ def _count_expected_turns(manifest_path: Path, only_task_ids: list[str] | None =
     return sum(len(r.get("turns") or []) for r in rows)
 
 
+def _load_manifest_task_ids(manifest_path: Path) -> set[str]:
+    return {str(r["task_id"]) for r in load_public_manifest(manifest_path)}
+
+
+def _infer_heldout_task_ids(dev_tasks_dir: Path, dev_manifest: Path) -> set[str]:
+    """Infer held-out firewall task IDs from `seed_index.json` (`heldout_split`), if declared."""
+    idx_path = dev_tasks_dir / "seed_index.json"
+    if not idx_path.is_file():
+        return set()
+    try:
+        idx = json.loads(idx_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return set()
+    heldout_split = idx.get("heldout_split")
+    if not heldout_split:
+        return set()
+    heldout_manifest = dev_tasks_dir.parent / str(heldout_split) / "manifest_public.jsonl"
+    if not heldout_manifest.is_file():
+        return set()
+    dev_ids = _load_manifest_task_ids(dev_manifest)
+    heldout_ids = _load_manifest_task_ids(heldout_manifest)
+    overlap = sorted(dev_ids & heldout_ids)
+    if overlap:
+        raise ValueError(
+            f"Dev split {dev_manifest} overlaps declared heldout_split '{heldout_split}': {overlap}"
+        )
+    return heldout_ids
+
+
+def _eval_or_load_stage2_rank(
+    *,
+    archive_root: Path,
+    candidate_id: str,
+    harness_dir: Path | None,
+    profile: str,
+    promote_tasks_dir: Path,
+    promote_manifest: Path,
+    expected_promote_records: int,
+    system_prefix: str,
+    runs_root: Path,
+    submissions_root: Path,
+    reports_root: Path,
+    agent_mode: str,
+    agent_model: str | None,
+    vlm_backend: str,
+    judge_model: str | None,
+    video_metrics_mode: str,
+    usd_budget: float | None,
+    fl2va_url: str,
+    ref2va_url: str,
+    inpaint_url: str,
+    executor_fn: ExecutorFn | None,
+    repo_root: Path,
+) -> tuple[Any, ...]:
+    """Evaluate (or load cached) Stage-2 verification rank_key for a candidate or champion."""
+    cache_dir = archive_root / "_stage2_evals"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cache_file = cache_dir / f"{candidate_id}.json"
+    if cache_file.is_file():
+        cached = json.loads(cache_file.read_text(encoding="utf-8"))
+        if cached.get("promote_manifest") == str(promote_manifest) and isinstance(cached.get("rank_key"), list):
+            return tuple(cached["rank_key"])
+
+    p_sys_id = f"{system_prefix}_{candidate_id}_stage2"
+    run_suite(
+        manifest_path=promote_manifest,
+        system_id=p_sys_id,
+        runs_root=runs_root / f"{candidate_id}_stage2",
+        submissions_dir=submissions_root / p_sys_id,
+        profile=profile,
+        mode=agent_mode,
+        model=agent_model,
+        harness_dir=harness_dir if profile == "custom" else None,
+        fl2va_url=fl2va_url,
+        ref2va_url=ref2va_url,
+        inpaint_url=inpaint_url,
+        executor_fn=executor_fn,
+        repo_root=repo_root,
+    )
+    p_report = evaluate_submissions(
+        tasks_dir=promote_tasks_dir,
+        submissions_dir=submissions_root / p_sys_id,
+        out_dir=reports_root / p_sys_id,
+        vlm_backend=vlm_backend,
+        system_id=p_sys_id,
+        video_metrics_mode=video_metrics_mode,
+        judge_model=judge_model,
+        usd_budget=usd_budget,
+    )
+    rank = aggregate_rank_key(p_report, expected_records=expected_promote_records)
+    cache_file.write_text(
+        json.dumps(
+            {
+                "candidate_id": candidate_id,
+                "promote_manifest": str(promote_manifest),
+                "expected_records": expected_promote_records,
+                "n_evaluated": p_report.get("n_evaluated", 0),
+                "rank_key": list(rank),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    return rank
+
+
 def run_rsi_loop(
     *,
     archive_dir: Path,
@@ -80,6 +188,9 @@ def run_rsi_loop(
     runs_root = Path(runs_root or (repo_root / "runs" / "rsi")).resolve()
     submissions_root = Path(submissions_root or (repo_root / "submissions")).resolve()
     reports_root = Path(reports_root or (repo_root / "reports")).resolve()
+
+    if heldout_task_ids is None:
+        heldout_task_ids = _infer_heldout_task_ids(dev_tasks_dir, dev_manifest)
 
     archive = RSIArchive(archive_dir, forbidden_task_ids=heldout_task_ids)
     expected_dev_records = _count_expected_turns(dev_manifest, only_task_ids=only_task_ids)
@@ -244,34 +355,66 @@ def run_rsi_loop(
             champ_rank = tuple(champ["rank_key"]) if champ.get("rank_key") else None
             allow_promote = True
             if promote_tasks_dir is not None and (champ_rank is None or cand_rank > champ_rank):
-                p_manifest = Path(promote_manifest_path or (Path(promote_tasks_dir) / "manifest_public.jsonl")).resolve()
-                p_sys_id = f"{sys_id}_stage2"
-                run_suite(
-                    manifest_path=p_manifest,
-                    system_id=p_sys_id,
-                    runs_root=runs_root / f"{cand_id}_stage2",
-                    submissions_dir=submissions_root / p_sys_id,
-                    profile="custom",
-                    mode=agent_mode,
-                    model=agent_model,
-                    harness_dir=cand_harness_dir,
+                p_tasks_dir = Path(promote_tasks_dir).resolve()
+                p_manifest = Path(promote_manifest_path or (p_tasks_dir / "manifest_public.jsonl")).resolve()
+                p_expected = _count_expected_turns(p_manifest)
+                champ_is_h0 = parent_id == "H0_baseline"
+                champ_profile = ("h0" if agent_mode == "auto" else "ablation") if champ_is_h0 else "custom"
+                champ_harness = None if champ_is_h0 else (archive.root / parent_id / "harness")
+                champ_s2_rank = _eval_or_load_stage2_rank(
+                    archive_root=archive.root,
+                    candidate_id=parent_id,
+                    harness_dir=champ_harness,
+                    profile=champ_profile,
+                    promote_tasks_dir=p_tasks_dir,
+                    promote_manifest=p_manifest,
+                    expected_promote_records=p_expected,
+                    system_prefix=system_prefix,
+                    runs_root=runs_root,
+                    submissions_root=submissions_root,
+                    reports_root=reports_root,
+                    agent_mode=agent_mode,
+                    agent_model=agent_model,
+                    vlm_backend=vlm_backend,
+                    judge_model=judge_model,
+                    video_metrics_mode=video_metrics_mode,
+                    usd_budget=usd_budget,
                     fl2va_url=fl2va_url,
                     ref2va_url=ref2va_url,
                     inpaint_url=inpaint_url,
                     executor_fn=executor_fn,
                     repo_root=repo_root,
                 )
-                p_report = evaluate_submissions(
-                    tasks_dir=promote_tasks_dir,
-                    submissions_dir=submissions_root / p_sys_id,
-                    out_dir=reports_root / p_sys_id,
+                cand_s2_rank = _eval_or_load_stage2_rank(
+                    archive_root=archive.root,
+                    candidate_id=cand_id,
+                    harness_dir=cand_harness_dir,
+                    profile="custom",
+                    promote_tasks_dir=p_tasks_dir,
+                    promote_manifest=p_manifest,
+                    expected_promote_records=p_expected,
+                    system_prefix=system_prefix,
+                    runs_root=runs_root,
+                    submissions_root=submissions_root,
+                    reports_root=reports_root,
+                    agent_mode=agent_mode,
+                    agent_model=agent_model,
                     vlm_backend=vlm_backend,
-                    system_id=p_sys_id,
-                    video_metrics_mode=video_metrics_mode,
                     judge_model=judge_model,
+                    video_metrics_mode=video_metrics_mode,
                     usd_budget=usd_budget,
+                    fl2va_url=fl2va_url,
+                    ref2va_url=ref2va_url,
+                    inpaint_url=inpaint_url,
+                    executor_fn=executor_fn,
+                    repo_root=repo_root,
                 )
-                allow_promote = p_report["n_evaluated"] > 0
+                # Require full Stage-2 coverage and non-regression against champion on Stage-2.
+                allow_promote = bool(cand_s2_rank[0]) and (cand_s2_rank >= champ_s2_rank)
+                print(
+                    f"[rsi.loop] Stage-2 gate for {cand_id}: cand={cand_s2_rank} vs champ({parent_id})={champ_s2_rank} -> allow_promote={allow_promote}",
+                    flush=True,
+                )
 
             entry = archive.record_candidate(
                 candidate_id=cand_id,
@@ -308,8 +451,11 @@ def main() -> int:
         description="Meta-Harness style outer-loop RSI orchestrator for CodeDiT-Bench.",
     )
     ap.add_argument("--archive-dir", type=Path, default=REPO_ROOT / "rsi_archive")
-    ap.add_argument("--dev-tasks", type=Path, default=REPO_ROOT / "tasks" / "seed")
+    ap.add_argument("--dev-tasks", type=Path, default=REPO_ROOT / "tasks" / "dev_rsi")
     ap.add_argument("--dev-manifest", type=Path, default=None)
+    ap.add_argument("--heldout-tasks", type=Path, default=None, help="Optional held-out tasks dir whose task IDs are strictly forbidden in RSIArchive")
+    ap.add_argument("--promote-tasks", type=Path, default=None, help="Optional Stage-2 promotion verification tasks dir")
+    ap.add_argument("--promote-manifest", type=Path, default=None)
     ap.add_argument("--only", default=None, help="Comma-separated dev task IDs")
     ap.add_argument("--max-iters", type=int, default=2)
     ap.add_argument("--max-gate-retries", type=int, default=2)
@@ -327,11 +473,19 @@ def main() -> int:
     args = ap.parse_args()
 
     only_ids = [x.strip() for x in args.only.split(",") if x.strip()] if args.only else None
+    heldout_ids: set[str] | None = None
+    if args.heldout_tasks is not None:
+        hm = args.heldout_tasks / "manifest_public.jsonl"
+        if hm.is_file():
+            heldout_ids = _load_manifest_task_ids(hm)
     summary = run_rsi_loop(
         archive_dir=args.archive_dir,
         dev_tasks_dir=args.dev_tasks,
         dev_manifest_path=args.dev_manifest,
         only_task_ids=only_ids,
+        heldout_task_ids=heldout_ids,
+        promote_tasks_dir=args.promote_tasks,
+        promote_manifest_path=args.promote_manifest,
         max_iters=args.max_iters,
         max_gate_retries=args.max_gate_retries,
         system_prefix=args.system_prefix,

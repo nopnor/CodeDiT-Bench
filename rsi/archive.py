@@ -96,6 +96,7 @@ def summarize_report_for_rsi(
                 "bottleneck_axis": bneck,
                 "axis_gaps": fb.get("axis_gaps") or {},
                 "constraint_violations": viols,
+                "upstream_turn_failed": "invalid_baseline" in viols,
                 "failed_track1_checks": fb.get("failed_track1_checks") or [],
                 "failed_rubrics": fb.get("failed_rubrics") or [],
                 "actionable_diagnosis": fb.get("actionable_diagnosis") or "",

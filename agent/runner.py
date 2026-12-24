@@ -543,6 +543,7 @@ def build_turn_prompt(
     turn: dict[str, Any],
     injected_assets: list[dict[str, str]],
     budget_hint: str | None = None,
+    timeout_s: int | None = None,
 ) -> str:
     """Build a blind per-turn natural-language prompt (zero task_id / regime / rubric leakage)."""
     turn_id = int(turn["turn_id"])
@@ -561,6 +562,13 @@ def build_turn_prompt(
         spec_bits.append(f"{res[0]}x{res[1]}")
     if spec_bits:
         parts.append(f"Target Video Spec: {', '.join(spec_bits)}")
+    if timeout_s and timeout_s > 0:
+        soft_s = max(60, int(timeout_s * 0.65))
+        parts.append(
+            f"Time Limit: {timeout_s}s hard timeout per turn. Produce and save a valid, decoded ./final.mp4 "
+            f"well before ~{soft_s}s, then refine into a temporary file and atomically replace ./final.mp4 "
+            f"only after verifying the replacement so a working deliverable is always preserved."
+        )
     if budget_hint:
         parts.append(f"Budget Guidance: {budget_hint}")
 
@@ -812,6 +820,7 @@ def run_single_task(
                 turn=turn,
                 injected_assets=injected_assets,
                 budget_hint=budget_hint,
+                timeout_s=timeout_s,
             )
 
             t0 = time.monotonic()

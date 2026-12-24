@@ -10,10 +10,11 @@
   - Exports schema-validated `submissions/<system>/<task_id>_t<turn_id>.{mp4,json}` ready for `python -m eval.run_eval`.
 
 - **`rsi/` — Meta-Harness Style Outer-Loop RSI**
+  - **Zero-Leakage Dev / Held-out Split**: `tasks/dev_rsi/` contains **15** tasks drawn strictly from `v1_full \ v1` (all 11 subtasks: 4 R1 + 3 R2 + 2× each of R3a/R3b/R3c/R3d), automatically declaring `v1` (60 Core tasks) as the `forbidden_task_ids` held-out firewall in `RSIArchive`.
   - **Three minimal roles**:
-    1. **Executor (`agent.runner`)**: runs candidate harness `H_k` on the Dev/Seed split.
-    2. **Hard Evaluator (`eval.run_eval`) + 5-Second Gatekeeper Critic (`rsi.critic_gate`)**: uses `CodeDiT-Bench`'s objective `rsi_feedback` & `lexicographic_rank_key` as ground-truth critic, plus a fast pre-GPU gate blocking task-ID hardcoding, verbatim prompt memorization, GT leakage, syntax errors, and sandbox tampering.
-    3. **Multimodal Proposer (`rsi.proposer`)**: inspects **only** the Dev `rsi_archive/` (lineage leaderboard, prior harness source, raw execution traces, structured `rsi_feedback`, and failure contact sheets / `1:1 ROI` / `BEFORE-AFTER` plates) to propose `H_{k+1}`.
+    1. **Executor (`agent.runner`)**: runs candidate harness `H_k` on the Dev split with soft-timeout delivery discipline.
+    2. **Hard Evaluator (`eval.run_eval`) + 5-Second Gatekeeper Critic (`rsi.critic_gate`)**: uses `CodeDiT-Bench`'s objective `rsi_feedback` & `lexicographic_rank_key` as ground-truth critic, plus a fast pre-GPU gate blocking task-ID hardcoding, verbatim prompt memorization, GT leakage, syntax errors, and sandbox tampering, and an optional Stage-2 non-regression promotion gate (`--promote-tasks`).
+    3. **De-Spoiled Multimodal Proposer (`rsi.proposer`)**: inspects **only** the Dev `rsi_archive/` (lineage leaderboard, prior harness source/libs across candidates, raw execution traces, structured `rsi_feedback`, and round-robin balanced visual failure plates) with zero pre-named domain skills or hardcoded workflow hints to propose `H_{k+1}`.
 
 ---
 

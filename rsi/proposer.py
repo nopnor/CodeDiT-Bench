@@ -13,10 +13,102 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+import re
 from typing import Any, Callable
 
 from agent.runner import prepare_isolated_codex_home
 from rsi.archive import RSIArchive
+
+_VISUAL_TASK_RE = re.compile(r"^(R(?:1|2|3[a-d])_[0-9]{2}_t[0-9]+)")
+
+
+def select_balanced_visual_attachments(
+    archive: RSIArchive,
+    parent_entry: dict[str, Any] | None,
+    *,
+    max_images: int = 8,
+) -> list[Path]:
+    """Select multimodal failure plates round-robin across distinct weak (task, turn) entries.
+
+    Prevents alphabetical truncation from starving later tasks (e.g. R3c/R3d) of visual input.
+    Prioritizes main contact sheets / before-after comparison plates before ROI crops, and
+    orders tasks by failure severity when `eval_dev/rsi_summary.json` is available.
+    """
+    if not parent_entry or max_images <= 0:
+        return []
+
+    raw_rel = list(parent_entry.get("visual_failures") or [])
+    if not raw_rel:
+        return []
+
+    # Optional severity order from parent's rsi_summary.json (worst joint_score / most violations first)
+    severity_order: list[str] = []
+    parent_id = str(parent_entry.get("candidate_id") or "")
+    summary_path = archive.root / parent_id / "eval_dev" / "rsi_summary.json"
+    if summary_path.is_file():
+        try:
+            summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            weak = list(summary.get("weak_records") or [])
+            weak.sort(
+                key=lambda r: (
+                    bool(r.get("upstream_turn_failed")),
+                    -len(r.get("constraint_violations") or []),
+                    float(r["joint_score"]) if isinstance(r.get("joint_score"), (int, float)) else -1.0,
+                    str(r.get("task_id") or ""),
+                    int(r.get("turn_id") or 1),
+                )
+            )
+            for rec in weak:
+                key = f"{rec.get('task_id')}_t{rec.get('turn_id')}"
+                if key not in severity_order:
+                    severity_order.append(key)
+        except Exception:
+            severity_order = []
+
+    def _plate_priority(path: Path) -> tuple[int, str]:
+        name = path.name.lower()
+        if "before_after" in name:
+            return (0, name)
+        if "_roi" not in name:
+            return (1, name)
+        return (2, name)
+
+    grouped: dict[str, list[Path]] = {}
+    for rel_img in raw_rel:
+        abs_img = archive.root / rel_img
+        if not abs_img.is_file():
+            continue
+        m = _VISUAL_TASK_RE.match(abs_img.name)
+        gkey = m.group(1) if m else abs_img.stem
+        grouped.setdefault(gkey, []).append(abs_img)
+
+    for gkey in grouped:
+        grouped[gkey].sort(key=_plate_priority)
+
+    ordered_keys: list[str] = [k for k in severity_order if k in grouped]
+    for k in sorted(grouped):
+        if k not in ordered_keys:
+            ordered_keys.append(k)
+
+    selected: list[Path] = []
+    seen: set[Path] = set()
+    round_idx = 0
+    while len(selected) < max_images:
+        added_any = False
+        for gkey in ordered_keys:
+            bucket = grouped[gkey]
+            if round_idx < len(bucket):
+                cand = bucket[round_idx]
+                if cand not in seen:
+                    selected.append(cand)
+                    seen.add(cand)
+                    added_any = True
+                    if len(selected) >= max_images:
+                        break
+        if not added_any:
+            break
+        round_idx += 1
+    return selected
 
 
 def build_proposer_prompt(
@@ -26,7 +118,7 @@ def build_proposer_prompt(
     candidate_id: str,
     output_harness_dir: Path,
     prior_gate_violations: list[str] | None = None,
-    max_visual_refs: int = 8,
+    max_visual_refs: int = 12,
 ) -> str:
     """Build the Meta-Harness Proposer prompt with filesystem pointers to dev archive & visual failures."""
     candidates = archive.list_candidates()
@@ -42,12 +134,10 @@ def build_proposer_prompt(
             f"dit_frac={m.get('mean_dit_pixel_fraction')}, bottlenecks={c.get('bottleneck_counts')}"
         )
 
-    visual_paths: list[str] = []
-    if parent:
-        for rel_img in (parent.get("visual_failures") or [])[:max_visual_refs]:
-            abs_img = archive.root / rel_img
-            if abs_img.is_file():
-                visual_paths.append(str(abs_img))
+    visual_paths = [
+        str(p)
+        for p in select_balanced_visual_attachments(archive, parent, max_images=max_visual_refs)
+    ]
 
     gate_retry_block = ""
     if prior_gate_violations:
@@ -92,20 +182,20 @@ Allowed deliverables inside `{output_harness_dir}`:
    - `"hypothesis"`: concrete falsifiable hypothesis explaining what root cause you saw in traces/images and why this harness change fixes it
    - `"changes_summary"`: concise bullet summary of what changed from `{parent_id}`
    - `"expected_impact"`: expected shift in metrics/axes
-2. `AGENTS_APPEND.md` (optional, <= 12,000 chars): concise, high-leverage **task-pattern routing table** (mapping request characteristics to the right workflow & matching skill file), plus global verification/edit discipline appended to the executor's `AGENTS.md`.
-3. `skills/` (optional, STRONGLY ENCOURAGED): modular **task-pattern-specific** skill markdown files targeting distinct capability families observed in the failures (e.g., `skills/photoreal_physics_proxy.md` for quantitative physics in photoreal scenes via code/3D proxy -> `dit-tool ref2v`, `skills/photoreal_hud_compositing.md` for real footage + crisp HUD overlays, `skills/keyframe_locked_morph.md` for start/end locked transitions via `dit-tool fl2v`, `skills/local_edit_preservation.md` for multi-turn zero-drift edits, `skills/cad_typography_precision.md` for pure deterministic graphics/kinematics/OCR).
-4. `lib/` (optional): general-purpose, syntax-clean, pure-local Python utility modules (e.g., `lib/compositing.py`, `lib/precision_checks.py`, `lib/review_images.py`) that the executor can import.
+2. `AGENTS_APPEND.md` (optional, <= 12,000 chars): concise, high-leverage general guidance appended to the executor's `AGENTS.md` (e.g., how to select among the available local and generative tools based on request properties, when to consult modular files in `skills/`, and how to verify outputs before finishing).
+3. `skills/` (optional): modular, reusable skill markdown files you design from scratch (or refine from prior archive candidates) for recurring capability patterns or failure modes observed in the dev traces and visual failure plates. Choose your own structure and filenames purely from empirical evidence—do NOT hardcode specific benchmark tasks.
+4. `lib/` (optional): general-purpose, syntax-clean, pure-local Python utility modules (e.g., deterministic compositing, geometry/motion verification, image/video inspection helpers) that the executor can import. You may inspect and reuse effective `lib/` or `skills/` components from ANY prior candidate in `{archive.root}` (including non-promoted runs), while fixing whatever caused earlier regressions or timeouts.
 
 ## Strict Anti-Overfitting, Anti-Leakage & Immutable-Tools Rules (Enforced by Gatekeeper Critic)
-- Distinguish **single-task overfitting (FORBIDDEN)** from **task-pattern/paradigm-specific skills (ENCOURAGED)**:
+- Distinguish **single-task overfitting (FORBIDDEN)** from **generalizable capability patterns (ENCOURAGED)**:
   - NEVER mention specific benchmark task IDs (like `R1_01`, `R3c_01`) or copy verbatim task prompts into `AGENTS_APPEND.md`, `skills/`, or `lib/`.
-  - DO design reusable, generalizable skills per task pattern / failure mode (e.g., photoreal physical simulation, HUD overlay compositing, multi-turn local preservation, precision kinematics/OCR) and route to them via `AGENTS_APPEND.md`.
+  - DO synthesize reusable, generalizable routing rules, execution skills, and local verification helpers grounded strictly in the observed dev failure patterns.
 - NEVER reference benchmark internals (`tasks/`, `eval/`, `schema/`, `rsi_archive/`, `physics_ref`).
 - NEVER modify, reinstall, wrap, or bypass the underlying benchmark tools (Blender, `dit-tool`, H3 endpoints `/v1/videos` or `/v1/inpaint`, or external cloud APIs). All generative calls MUST go through the fixed `dit-tool` CLI; `lib/*.py` must be pure local utilities (no network/HTTP imports).
 - NEVER modify or inspect controller environment variables (`C2V_LEDGER_PATH`, `CODEX_HOME`, `C2V_ALLOWED_TOOLS`, `C2V_H3_*`).
-- Every improvement MUST be a generalizable engineering capability (task-pattern routing & specialized skills, reusable local helper library, self-verification checklist, or anti-drift edit discipline).
+- Every improvement MUST be a generalizable engineering capability (tool-selection policy, reusable modular skills, local helper/verification library, or runtime/edit discipline).
 
-Inspect the parent's `rsi_summary.json`, inspect the raw traces and failure images across ALL weak tasks, identify the highest-leverage bottleneck(s) (including workflow routing mismatches such as pure CG on photoreal tasks or missing local preservation on edit turns), and write `{candidate_id}` cleanly into `{output_harness_dir}`.
+Inspect the parent's `rsi_summary.json` (noting `upstream_turn_failed` so you separate Turn-1 root causes from Turn-2 cascades), inspect raw traces and failure images across ALL weak tasks as well as prior candidates in `{archive.root}`, diagnose the highest-leverage failure mode(s), and write `{candidate_id}` cleanly into `{output_harness_dir}`.
 """
 
 
@@ -140,7 +230,7 @@ def _default_codex_proposer(
     ]
     if model:
         cmd.extend(["-m", model])
-    for img in (visual_attachments or [])[:4]:
+    for img in (visual_attachments or [])[:8]:
         if img.is_file():
             cmd.extend(["-i", str(img)])
     # Pass prompt via stdin ('-') so clap's `-i <IMAGE>...` never swallows the prompt string.
@@ -234,12 +324,7 @@ def propose_candidate(
     )
 
     parent_entry = next((c for c in archive.list_candidates() if c.get("candidate_id") == parent_id), None)
-    visual_attachments: list[Path] = []
-    if parent_entry:
-        for rel_img in (parent_entry.get("visual_failures") or [])[:4]:
-            p = archive.root / rel_img
-            if p.is_file():
-                visual_attachments.append(p)
+    visual_attachments = select_balanced_visual_attachments(archive, parent_entry, max_images=8)
 
     fn = proposer_fn or _default_codex_proposer
     kwargs: dict[str, Any] = {
