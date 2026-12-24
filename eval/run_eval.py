@@ -246,11 +246,16 @@ def evaluate_submissions(
         if tid not in tasks:
             raise KeyError(f"Unknown task_id '{tid}' in {submissions_dir}")
         task = tasks[tid]
+        frames = None
+        prev_frames = None
+        turn1_frames = None
         if current_task != tid:
             loaded_videos.clear()
             gc.collect()
             current_task = tid
             task_ref_images = _load_ref_images(task, registry) if registry else {}
+        else:
+            gc.collect()
         turn = next(tr for tr in task["turns"] if tr["turn_id"] == turn_id)
         vpath = Path(rec["video_path"])
         if not vpath.is_absolute():
@@ -357,6 +362,10 @@ def evaluate_submissions(
             "joint_pass": joint_pass,
             "contact_sheet": str(cs_path),
         })
+        frames = None
+        prev_frames = None
+        turn1_frames = None
+        gc.collect()
 
     report = {
         "schema_version": "1.0",
