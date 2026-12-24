@@ -202,18 +202,18 @@ class MiniMaxH3Client:
         if task == "ref2va" or vid_conds or aud_conds:
             endpoint = "/v1/video/ref2va"
             if img_conds:
-                payload["ref_images_b64"] = [_uri_to_raw_b64(c["content"]) for c in img_conds]
+                payload["ref_images_b64"] = [_uri_to_raw_b64(str(c.get("uri") or c.get("content") or "")) for c in img_conds]
             if vid_conds:
-                payload["ref_video_b64"] = _uri_to_raw_b64(vid_conds[0]["content"])
+                payload["ref_video_b64"] = _uri_to_raw_b64(str(vid_conds[0].get("uri") or vid_conds[0].get("content") or ""))
             if aud_conds:
-                payload["ref_audio_b64"] = _uri_to_raw_b64(aud_conds[0]["content"])
+                payload["ref_audio_b64"] = _uri_to_raw_b64(str(aud_conds[0].get("uri") or aud_conds[0].get("content") or ""))
         elif task == "fl2va" and len(img_conds) >= 2:
             endpoint = "/v1/video/fl2v"
-            payload["init_img_b64"] = _uri_to_raw_b64(img_conds[0]["content"])
-            payload["end_img_b64"] = _uri_to_raw_b64(img_conds[-1]["content"])
+            payload["init_img_b64"] = _uri_to_raw_b64(str(img_conds[0].get("uri") or img_conds[0].get("content") or ""))
+            payload["end_img_b64"] = _uri_to_raw_b64(str(img_conds[-1].get("uri") or img_conds[-1].get("content") or ""))
         elif task == "fl2va" and len(img_conds) == 1:
             endpoint = "/v1/video/i2v"
-            payload["init_img_b64"] = _uri_to_raw_b64(img_conds[0]["content"])
+            payload["init_img_b64"] = _uri_to_raw_b64(str(img_conds[0].get("uri") or img_conds[0].get("content") or ""))
         else:
             endpoint = "/v1/video/t2v"
 
