@@ -344,22 +344,22 @@ def make_handler(state: BridgeState):
                     return
                 try:
                     with state.opener.open_stream(mp4_url, timeout=120.0) as up_resp:
-                        cl = up_resp.headers.get("Content-Length")
-                        self.send_response(200)
-                        self.send_header("Content-Type", "video/mp4")
-                        if cl:
-                            self.send_header("Content-Length", cl)
-                        else:
-                            self.send_header("Connection", "close")
-                            self.close_connection = True
-                        self.end_headers()
-                        while True:
-                            chunk = up_resp.read(262144)
-                            if not chunk:
-                                break
-                            self.wfile.write(chunk)
+                        data = up_resp.read()
                 except Exception as exc:
                     self._send_json(502, {"error": str(exc)})
+                    return
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "video/mp4")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Connection", "close")
+                    self.close_connection = True
+                    self.end_headers()
+                    for i in range(0, len(data), 65536):
+                        self.wfile.write(data[i : i + 65536])
+                        self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    return
                 return
 
             self._send_json(404, {"error": f"unknown path: {path}"})

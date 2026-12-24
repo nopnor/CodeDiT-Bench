@@ -33,6 +33,8 @@ def _httpx_client(base_url: str, timeout: Any) -> httpx.Client:
     auth_token = os.environ.get("C2V_DIT_AUTH_TOKEN", "").strip()
     if auth_token:
         headers["Authorization"] = f"Bearer {auth_token}"
+    if not bypass:
+        headers["Connection"] = "close"
     return httpx.Client(timeout=timeout, trust_env=not bypass, headers=headers)
 
 
@@ -289,31 +291,53 @@ class MiniMaxH3Client:
             if on_submitted is not None:
                 on_submitted(job_id)
 
-            status_obj = created
-            last_hb = t0
-            while True:
-                elapsed = time.time() - t0
-                if elapsed > self.timeout_s:
-                    raise TimeoutError(f"H3 job {job_id} timed out after {elapsed:.1f}s")
-                poll = client.get(f"{self.base_url}/v1/videos/{job_id}")
-                poll.raise_for_status()
-                status_obj = poll.json()
-                st = status_obj.get("status")
-                if st == "completed":
-                    break
-                if st in ("failed", "error", "cancelled"):
-                    raise RuntimeError(f"H3 job {job_id} failed: {status_obj.get('error') or status_obj}")
-                now = time.time()
-                if now - last_hb >= 20.0:
-                    print(f"[dit-tool] generating ({task}, status={st}, elapsed={int(elapsed)}s)...", file=sys.stderr, flush=True)
-                    last_hb = now
-                time.sleep(self.poll_interval_s)
+        status_obj = created
+        last_hb = t0
+        consecutive_net_errs = 0
+        while True:
+            elapsed = time.time() - t0
+            if elapsed > self.timeout_s:
+                raise TimeoutError(f"H3 job {job_id} timed out after {elapsed:.1f}s")
+            try:
+                with _httpx_client(self.base_url, timeout=httpx.Timeout(60.0, connect=15.0)) as poll_client:
+                    poll = poll_client.get(f"{self.base_url}/v1/videos/{job_id}")
+                    poll.raise_for_status()
+                    status_obj = poll.json()
+                consecutive_net_errs = 0
+            except Exception as poll_exc:
+                consecutive_net_errs += 1
+                if consecutive_net_errs >= 6:
+                    raise RuntimeError(f"H3 job {job_id} poll failed 6x: {poll_exc}") from poll_exc
+                time.sleep(min(self.poll_interval_s * consecutive_net_errs, 15.0))
+                continue
+            st = status_obj.get("status")
+            if st == "completed":
+                break
+            if st in ("failed", "error", "cancelled"):
+                raise RuntimeError(f"H3 job {job_id} failed: {status_obj.get('error') or status_obj}")
+            now = time.time()
+            if now - last_hb >= 20.0:
+                print(f"[dit-tool] generating ({task}, status={st}, elapsed={int(elapsed)}s)...", file=sys.stderr, flush=True)
+                last_hb = now
+            time.sleep(self.poll_interval_s)
 
-            with client.stream("GET", f"{self.base_url}/v1/videos/{job_id}/content") as dl:
-                dl.raise_for_status()
-                with out.open("wb") as fh:
-                    for chunk in dl.iter_bytes(chunk_size=1024 * 256):
-                        fh.write(chunk)
+        dl_err: Exception | None = None
+        for attempt in range(1, 6):
+            try:
+                with _httpx_client(self.base_url, timeout=httpx.Timeout(180.0, connect=15.0)) as dl_client:
+                    with dl_client.stream("GET", f"{self.base_url}/v1/videos/{job_id}/content") as dl:
+                        dl.raise_for_status()
+                        with out.open("wb") as fh:
+                            for chunk in dl.iter_bytes(chunk_size=1024 * 64):
+                                fh.write(chunk)
+                dl_err = None
+                break
+            except Exception as exc:
+                dl_err = exc
+                if attempt < 5:
+                    time.sleep(2.0 * attempt)
+        if dl_err is not None:
+            raise RuntimeError(f"H3 job {job_id} download failed after 5 attempts: {dl_err}") from dl_err
 
         wall_s = round(time.time() - t0, 3)
         sec_raw = status_obj.get("seconds")
@@ -437,26 +461,48 @@ class VideoInpaintClient:
             created = resp.json()
             job_id = created["id"]
 
-            status_obj = created
-            while True:
-                elapsed = time.time() - t0
-                if elapsed > self.timeout_s:
-                    raise TimeoutError(f"Inpaint job {job_id} timed out after {elapsed:.1f}s")
-                poll = client.get(f"{self.base_url}/v1/inpaint/{job_id}")
-                poll.raise_for_status()
-                status_obj = poll.json()
-                st = status_obj.get("status")
-                if st == "completed":
-                    break
-                if st in ("failed", "error", "cancelled"):
-                    raise RuntimeError(f"Inpaint job {job_id} failed: {status_obj.get('error') or status_obj}")
-                time.sleep(self.poll_interval_s)
+        status_obj = created
+        consecutive_net_errs = 0
+        while True:
+            elapsed = time.time() - t0
+            if elapsed > self.timeout_s:
+                raise TimeoutError(f"Inpaint job {job_id} timed out after {elapsed:.1f}s")
+            try:
+                with _httpx_client(self.base_url, timeout=httpx.Timeout(60.0, connect=15.0)) as poll_client:
+                    poll = poll_client.get(f"{self.base_url}/v1/inpaint/{job_id}")
+                    poll.raise_for_status()
+                    status_obj = poll.json()
+                consecutive_net_errs = 0
+            except Exception as poll_exc:
+                consecutive_net_errs += 1
+                if consecutive_net_errs >= 6:
+                    raise RuntimeError(f"Inpaint job {job_id} poll failed 6x: {poll_exc}") from poll_exc
+                time.sleep(min(self.poll_interval_s * consecutive_net_errs, 15.0))
+                continue
+            st = status_obj.get("status")
+            if st == "completed":
+                break
+            if st in ("failed", "error", "cancelled"):
+                raise RuntimeError(f"Inpaint job {job_id} failed: {status_obj.get('error') or status_obj}")
+            time.sleep(self.poll_interval_s)
 
-            with client.stream("GET", f"{self.base_url}/v1/inpaint/{job_id}/content") as dl:
-                dl.raise_for_status()
-                with out.open("wb") as fh:
-                    for chunk in dl.iter_bytes(chunk_size=1024 * 256):
-                        fh.write(chunk)
+        dl_err: Exception | None = None
+        for attempt in range(1, 6):
+            try:
+                with _httpx_client(self.base_url, timeout=httpx.Timeout(180.0, connect=15.0)) as dl_client:
+                    with dl_client.stream("GET", f"{self.base_url}/v1/inpaint/{job_id}/content") as dl:
+                        dl.raise_for_status()
+                        with out.open("wb") as fh:
+                            for chunk in dl.iter_bytes(chunk_size=1024 * 64):
+                                fh.write(chunk)
+                dl_err = None
+                break
+            except Exception as exc:
+                dl_err = exc
+                if attempt < 5:
+                    time.sleep(2.0 * attempt)
+        if dl_err is not None:
+            raise RuntimeError(f"Inpaint job {job_id} download failed after 5 attempts: {dl_err}") from dl_err
 
         wall_s = round(time.time() - t0, 3)
         return GenerationResult(
