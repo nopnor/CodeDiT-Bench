@@ -42,6 +42,7 @@ from agent.dit_client import (
     DEFAULT_H3_REF2VA_URL,
     DEFAULT_INPAINT_URL,
 )
+from agent.openai_agent import run_openai_tool_agent
 from agent.submission_adapter import export_turn_submission
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -211,7 +212,8 @@ def build_agents_md(
             dit_lines.append("- `dit-tool health` (check live endpoint status)")
 
     mode_section = f"\n## Mode Policy\n{MODE_INSTRUCTIONS[mode]}\n" if MODE_INSTRUCTIONS[mode] else ""
-    blender_bin = shutil.which("blender") or "/opt/homebrew/bin/blender"
+    mac_blender = "/Applications/Blender.app/Contents/MacOS/Blender"
+    blender_bin = shutil.which("blender") or (mac_blender if Path(mac_blender).is_file() else "/opt/homebrew/bin/blender")
     blender_mcp_note = (
         " A live `blender` MCP server is also configured (`get_scene_info`, `execute_blender_code`, `look`)."
         if blender_mcp_enabled
@@ -510,7 +512,11 @@ def _build_agent_env(
 
     py_bin = str(Path(sys.executable).resolve().parent)
     base_path = os.environ.get("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
-    env["PATH"] = f"{shim_bin_dir}:{py_bin}:/opt/homebrew/bin:{base_path}"
+    extra_bins = [str(shim_bin_dir), py_bin]
+    if Path("/Applications/Blender.app/Contents/MacOS/Blender").is_file():
+        extra_bins.append("/Applications/Blender.app/Contents/MacOS")
+    extra_bins.extend(["/opt/homebrew/bin", base_path])
+    env["PATH"] = ":".join(extra_bins)
     env["PYTHONPATH"] = str(work_dir)
     env["C2V_AGENT_SESSION"] = "1"
     env["C2V_LEDGER_PATH"] = str(ledger_path)
@@ -681,6 +687,7 @@ def run_single_task(
     submissions_dir: Path,
     profile: str = "h0",
     mode: str = "auto",
+    executor: str = "codex",
     model: str | None = None,
     sandbox: str = "danger-full-access",
     fl2va_url: str = DEFAULT_H3_FL2VA_URL,
@@ -781,7 +788,7 @@ def run_single_task(
             if p.is_file()
         }
 
-        if isolate_codex_home and executor_fn is None:
+        if isolate_codex_home and executor_fn is None and executor == "codex":
             isolated_codex_home = prepare_isolated_codex_home(
                 enable_blender_mcp=blender_mcp_enabled,
                 blender_mcp_log=run_dir / "blender_mcp.log",
@@ -792,7 +799,12 @@ def run_single_task(
             turns_list = turns_list[:max_turns]
 
         effective_allowed_tools = "none" if mode == "pure_code" else allowed_tools
-        exec_cb = executor_fn or _default_codex_executor
+        if executor_fn is not None:
+            exec_cb = executor_fn
+        elif executor == "openai_agent":
+            exec_cb = run_openai_tool_agent
+        else:
+            exec_cb = _default_codex_executor
 
         prev_turn_video_collected: Path | None = None
         for turn in turns_list:
@@ -1093,7 +1105,8 @@ def main() -> int:
     ap.add_argument("--system", required=True, help="System/submission ID (writes to submissions/<system>)")
     ap.add_argument("--profile", choices=["h0", "custom", "ablation"], default="h0")
     ap.add_argument("--mode", choices=list(MODE_INSTRUCTIONS.keys()), default="auto")
-    ap.add_argument("--model", default=None, help="Codex model override (-m)")
+    ap.add_argument("--executor", choices=["codex", "openai_agent"], default="codex", help="Agent execution backend")
+    ap.add_argument("--model", default=None, help="Model override (Codex -m or openai_agent model ID)")
     ap.add_argument("--sandbox", default="danger-full-access", choices=["read-only", "workspace-write", "danger-full-access"])
     ap.add_argument("--runs-root", type=Path, default=REPO_ROOT / "runs" / "agent")
     ap.add_argument("--submissions-dir", type=Path, default=None, help="Override submissions output dir (default: submissions/<system>)")
@@ -1131,6 +1144,7 @@ def main() -> int:
         workers=args.workers,
         profile=args.profile,
         mode=args.mode,
+        executor=args.executor,
         model=args.model,
         sandbox=args.sandbox,
         fl2va_url=args.fl2va_url,

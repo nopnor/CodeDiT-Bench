@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 from typing import Any, Callable
 
+from agent.openai_agent import run_openai_proposer
 from agent.runner import prepare_isolated_codex_home
 from rsi.archive import RSIArchive
 
@@ -338,6 +339,7 @@ def propose_candidate(
     output_harness_dir: Path,
     prior_gate_violations: list[str] | None = None,
     model: str | None = None,
+    proposer_backend: str = "codex",
     timeout_s: int = 600,
     proposer_fn: ProposerFn | None = None,
 ) -> dict[str, Any]:
@@ -370,7 +372,12 @@ def propose_candidate(
     parent_entry = next((c for c in archive.list_candidates() if c.get("candidate_id") == parent_id), None)
     visual_attachments = select_balanced_visual_attachments(archive, parent_entry, max_images=8)
 
-    fn = proposer_fn or _default_codex_proposer
+    if proposer_fn is not None:
+        fn = proposer_fn
+    elif proposer_backend == "openai_agent":
+        fn = run_openai_proposer
+    else:
+        fn = _default_codex_proposer
     kwargs: dict[str, Any] = {
         "prompt": prompt,
         "archive_root": archive.root,
@@ -379,7 +386,7 @@ def propose_candidate(
         "timeout_s": timeout_s,
         "visual_attachments": visual_attachments,
     }
-    if fn is _default_codex_proposer:
+    if fn in (_default_codex_proposer, run_openai_proposer):
         kwargs["candidate_id"] = candidate_id
     proposal = fn(**kwargs)
     return proposal

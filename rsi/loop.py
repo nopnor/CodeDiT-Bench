@@ -23,6 +23,11 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from agent.dit_client import (
+    DEFAULT_H3_FL2VA_URL,
+    DEFAULT_H3_REF2VA_URL,
+    DEFAULT_INPAINT_URL,
+)
 from agent.runner import ExecutorFn, REPO_ROOT, load_public_manifest, run_suite
 from eval.run_eval import evaluate_submissions
 from rsi.archive import RSIArchive, aggregate_rank_key
@@ -82,6 +87,7 @@ def _eval_or_load_stage2_rank(
     reports_root: Path,
     agent_mode: str,
     agent_model: str | None,
+    executor: str,
     workers: int,
     vlm_backend: str,
     judge_model: str | None,
@@ -110,6 +116,7 @@ def _eval_or_load_stage2_rank(
         submissions_dir=submissions_root / p_sys_id,
         profile=profile,
         mode=agent_mode,
+        executor=executor,
         model=agent_model,
         workers=workers,
         harness_dir=harness_dir if profile == "custom" else None,
@@ -173,6 +180,8 @@ def run_rsi_loop(
     ref2va_url: str = "",
     inpaint_url: str = "",
     agent_mode: str = "auto",
+    executor: str = "codex",
+    proposer_backend: str | None = None,
     workers: int = 1,
     executor_fn: ExecutorFn | None = None,
     proposer_fn: ProposerFn | None = None,
@@ -223,6 +232,7 @@ def run_rsi_loop(
             workers=workers,
             profile=h0_profile,
             mode=agent_mode,
+            executor=executor,
             model=agent_model,
             fl2va_url=fl2va_url,
             ref2va_url=ref2va_url,
@@ -278,6 +288,7 @@ def run_rsi_loop(
                         output_harness_dir=cand_harness_dir,
                         prior_gate_violations=prior_violations,
                         model=proposer_model or agent_model,
+                        proposer_backend=proposer_backend or executor,
                         proposer_fn=proposer_fn,
                     )
                 except Exception as exc:
@@ -336,6 +347,7 @@ def run_rsi_loop(
                 workers=workers,
                 profile="custom",
                 mode=agent_mode,
+                executor=executor,
                 model=agent_model,
                 harness_dir=cand_harness_dir,
                 fl2va_url=fl2va_url,
@@ -380,6 +392,7 @@ def run_rsi_loop(
                     reports_root=reports_root,
                     agent_mode=agent_mode,
                     agent_model=agent_model,
+                    executor=executor,
                     workers=workers,
                     vlm_backend=vlm_backend,
                     judge_model=judge_model,
@@ -405,6 +418,7 @@ def run_rsi_loop(
                     reports_root=reports_root,
                     agent_mode=agent_mode,
                     agent_model=agent_model,
+                    executor=executor,
                     workers=workers,
                     vlm_backend=vlm_backend,
                     judge_model=judge_model,
@@ -470,14 +484,16 @@ def main() -> int:
     ap.add_argument("--agent-model", default=None)
     ap.add_argument("--proposer-model", default=None)
     ap.add_argument("--agent-mode", default="auto")
+    ap.add_argument("--executor", choices=["codex", "openai_agent"], default="codex", help="Executor backend")
+    ap.add_argument("--proposer-backend", choices=["codex", "openai_agent"], default=None, help="Proposer backend (defaults to --executor)")
     ap.add_argument("--workers", type=int, default=1, help="Parallel task workers per RSI candidate evaluation")
     ap.add_argument("--vlm-backend", default="none", choices=["none", "openai_compat", "codex_cli", "fal", "gemini", "anthropic", "file_import"])
     ap.add_argument("--judge-model", default=None)
     ap.add_argument("--video-metrics", default="fast", choices=["fast", "auto", "full"])
     ap.add_argument("--usd-budget", type=float, default=None)
-    ap.add_argument("--fl2va-url", default="")
-    ap.add_argument("--ref2va-url", default="")
-    ap.add_argument("--inpaint-url", default="")
+    ap.add_argument("--fl2va-url", default=DEFAULT_H3_FL2VA_URL)
+    ap.add_argument("--ref2va-url", default=DEFAULT_H3_REF2VA_URL)
+    ap.add_argument("--inpaint-url", default=DEFAULT_INPAINT_URL)
     args = ap.parse_args()
 
     only_ids = [x.strip() for x in args.only.split(",") if x.strip()] if args.only else None
@@ -500,6 +516,8 @@ def main() -> int:
         agent_model=args.agent_model,
         proposer_model=args.proposer_model,
         agent_mode=args.agent_mode,
+        executor=args.executor,
+        proposer_backend=args.proposer_backend,
         workers=args.workers,
         vlm_backend=args.vlm_backend,
         judge_model=args.judge_model,

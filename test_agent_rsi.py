@@ -570,5 +570,29 @@ def test_parallel_workers_preflight_hook_and_pareto_elites() -> None:
         assert "R3c_11_t1" in prompt and "`H1`" in prompt
 
 
+def test_openai_agent_sandbox_paths_and_sankuai_headers() -> None:
+    from agent.dit_client import _duration_to_h3_frames, _target_dims_unified
+    from agent.openai_agent import _resolve_headers, _safe_resolve
+
+    with tempfile.TemporaryDirectory() as td:
+        ws = Path(td) / "ws"
+        arch = Path(td) / "archive"
+        ws.mkdir()
+        arch.mkdir()
+        assert _safe_resolve("sub/a.py", ws, write=True) == (ws / "sub" / "a.py").resolve()
+        with pytest.raises(PermissionError):
+            _safe_resolve("../archive/x.json", ws, readonly_roots=[arch], write=True)
+        assert _safe_resolve(str(arch / "x.json"), ws, readonly_roots=[arch], write=False) == (arch / "x.json").resolve()
+        with pytest.raises(PermissionError):
+            _safe_resolve("/etc/passwd", ws, readonly_roots=[arch], write=False)
+
+    hdrs = _resolve_headers("https://aigc.sankuai.com/v1/openai/native", "dummy", "sess1")
+    assert hdrs["x-context-provider"] == "tokrouter"
+    assert hdrs["M-TransferContext-INF-CELL"] == "gray-release-friday-offline"
+    assert hdrs["Mt-Session-Id"] == "sess1"
+    assert _duration_to_h3_frames(5) == 73
+    assert _target_dims_unified(768, "16:9") == (864, 480)
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))

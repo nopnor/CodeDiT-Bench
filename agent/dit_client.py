@@ -19,9 +19,56 @@ from typing import Any, Callable
 
 import httpx
 
-DEFAULT_H3_FL2VA_URL = os.environ.get("C2V_H3_FL2VA_URL", "")
-DEFAULT_H3_REF2VA_URL = os.environ.get("C2V_H3_REF2VA_URL", "")
-DEFAULT_INPAINT_URL = os.environ.get("C2V_INPAINT_URL", "")
+_UNIFIED_FALLBACK = os.environ.get("C2V_H3_UNIFIED_URL", "")
+DEFAULT_H3_FL2VA_URL = os.environ.get("C2V_H3_FL2VA_URL", "") or _UNIFIED_FALLBACK
+DEFAULT_H3_REF2VA_URL = os.environ.get("C2V_H3_REF2VA_URL", "") or _UNIFIED_FALLBACK
+DEFAULT_INPAINT_URL = os.environ.get("C2V_INPAINT_URL", "") or _UNIFIED_FALLBACK
+
+
+def _httpx_client(base_url: str, timeout: Any) -> httpx.Client:
+    """Create httpx.Client bypassing local proxy env vars for loopback / NetBird endpoints."""
+    low = base_url.lower()
+    bypass = any(h in low for h in ("127.0.0.1", "localhost", "://100.", "://10.", "://192.168."))
+    return httpx.Client(timeout=timeout, trust_env=not bypass)
+
+
+def _uri_to_raw_b64(value: str) -> str:
+    """Convert local file path or data: URI into raw base64 bytes string (for server39 unified gateway)."""
+    if value.startswith("data:") and "," in value:
+        return value.split(",", 1)[1]
+    p = Path(value).expanduser().resolve()
+    if not p.is_file():
+        raise FileNotFoundError(f"Condition file not found: {p}")
+    return base64.b64encode(p.read_bytes()).decode("ascii")
+
+
+def _duration_to_h3_frames(duration_seconds: int, *, phase2: bool = False) -> int:
+    """Map target duration to MiniMax-H3's 17k+5 frame grid (5, 22, 39, 56, 73, 90, 124)."""
+    if phase2:
+        return 39 if duration_seconds <= 4 else 56
+    if duration_seconds <= 2:
+        return 39
+    if duration_seconds <= 4:
+        return 56
+    if duration_seconds <= 6:
+        return 73
+    return 90
+
+
+def _target_dims_unified(short_edge: int, aspect_ratio: str, *, phase2: bool = False) -> tuple[int, int]:
+    """Compute safe 16-aligned dimensions for server39 24GB GPU unified gateway."""
+    if phase2:
+        if aspect_ratio == "9:16":
+            return 384, 640
+        if aspect_ratio == "1:1":
+            return 512, 512
+        return 640, 384
+    if aspect_ratio == "9:16":
+        return 480, 864
+    if aspect_ratio == "1:1":
+        return 640, 640
+    # Cap at 864x480 for 24GB GPU VRAM safety on server39
+    return 864, 480
 
 
 def path_or_url_to_uri(value: str) -> str:
@@ -61,7 +108,7 @@ class GenerationResult:
 
 
 class MiniMaxH3Client:
-    """Client for official MiniMax-H3 SGLang /v1/videos async API."""
+    """Client for MiniMax-H3 SGLang (/v1/videos) AND server39 unified gateway (/v1/video/*)."""
 
     def __init__(self, base_url: str, timeout_s: float = 1200.0, poll_interval_s: float = 4.0) -> None:
         if not base_url:
@@ -69,12 +116,118 @@ class MiniMaxH3Client:
         self.base_url = base_url.rstrip("/")
         self.timeout_s = timeout_s
         self.poll_interval_s = poll_interval_s
+        self._unified_flag: bool | None = None
 
     def health(self) -> dict[str, Any]:
-        with httpx.Client(timeout=10.0) as client:
+        with _httpx_client(self.base_url, timeout=10.0) as client:
             resp = client.get(f"{self.base_url}/health")
             resp.raise_for_status()
-            return resp.json()
+            data = resp.json()
+            eps = data.get("endpoints")
+            if isinstance(eps, list) and "/v1/video/t2v" in eps:
+                self._unified_flag = True
+            return data
+
+    def _is_unified_gateway(self) -> bool:
+        if self._unified_flag is not None:
+            return self._unified_flag
+        try:
+            h = self.health()
+            eps = h.get("endpoints")
+            self._unified_flag = isinstance(eps, list) and "/v1/video/t2v" in eps
+        except Exception:
+            self._unified_flag = False
+        return self._unified_flag
+
+    def _generate_unified(
+        self,
+        *,
+        task: str,
+        prompt: str,
+        output_path: Path,
+        conditions: list[dict[str, Any]],
+        duration_seconds: int,
+        short_edge: int,
+        aspect_ratio: str,
+        seed: int | None,
+        num_inference_steps: int | None,
+        on_submitted: Callable[[str], None] | None,
+    ) -> GenerationResult:
+        t0 = time.time()
+        w, h = _target_dims_unified(short_edge, aspect_ratio, phase2=False)
+        frames = _duration_to_h3_frames(duration_seconds, phase2=False)
+        steps = num_inference_steps or 20
+        payload: dict[str, Any] = {
+            "task_id": "R2_01",
+            "turn_id": 1,
+            "prompt": prompt,
+            "width": w,
+            "height": h,
+            "frames": frames,
+            "steps": steps,
+            "seed": 42 if seed is None else int(seed),
+            "with_audio": True,
+            "contact_sheet": False,
+        }
+
+        img_conds = [c for c in conditions if c.get("type") == "image"]
+        vid_conds = [c for c in conditions if c.get("type") == "video"]
+        aud_conds = [c for c in conditions if c.get("type") == "audio"]
+
+        if task == "ref2va" or vid_conds or aud_conds:
+            endpoint = "/v1/video/ref2va"
+            if img_conds:
+                payload["ref_images_b64"] = [_uri_to_raw_b64(c["content"]) for c in img_conds]
+            if vid_conds:
+                payload["ref_video_b64"] = _uri_to_raw_b64(vid_conds[0]["content"])
+            if aud_conds:
+                payload["ref_audio_b64"] = _uri_to_raw_b64(aud_conds[0]["content"])
+        elif task == "fl2va" and len(img_conds) >= 2:
+            endpoint = "/v1/video/fl2v"
+            payload["init_img_b64"] = _uri_to_raw_b64(img_conds[0]["content"])
+            payload["end_img_b64"] = _uri_to_raw_b64(img_conds[-1]["content"])
+        elif task == "fl2va" and len(img_conds) == 1:
+            endpoint = "/v1/video/i2v"
+            payload["init_img_b64"] = _uri_to_raw_b64(img_conds[0]["content"])
+        else:
+            endpoint = "/v1/video/t2v"
+
+        out = output_path.expanduser().resolve()
+        out.parent.mkdir(parents=True, exist_ok=True)
+        if on_submitted is not None:
+            on_submitted(f"unified_{int(t0)}")
+
+        with _httpx_client(self.base_url, timeout=httpx.Timeout(self.timeout_s, connect=15.0)) as client:
+            resp = client.post(f"{self.base_url}{endpoint}", json=payload)
+            if resp.status_code >= 400:
+                raise RuntimeError(f"POST {endpoint} failed ({resp.status_code}): {resp.text}")
+            res = resp.json()
+            if res.get("status") not in ("ok", "completed"):
+                raise RuntimeError(f"Unified H3 {endpoint} failed: {res}")
+            artifacts = res.get("artifact_urls") or {}
+            mp4_rel = artifacts.get("mp4") or res.get("output_path_or_url")
+            if not mp4_rel:
+                raise RuntimeError(f"Unified H3 {endpoint} returned no mp4 artifact URL: {res}")
+            dl_url = mp4_rel if str(mp4_rel).startswith(("http://", "https://")) else f"{self.base_url}/{str(mp4_rel).lstrip('/')}"
+            with client.stream("GET", dl_url) as dl:
+                dl.raise_for_status()
+                with out.open("wb") as fh:
+                    for chunk in dl.iter_bytes(chunk_size=1024 * 256):
+                        fh.write(chunk)
+
+        wall_s = round(time.time() - t0, 3)
+        rw, rh = res.get("width") or w, res.get("height") or h
+        rf = res.get("frames") or frames
+        return GenerationResult(
+            job_id=str(res.get("run_id") or f"unified_{int(t0)}"),
+            output_path=str(out),
+            wall_time_s=wall_s,
+            inference_time_s=res.get("gpu_seconds"),
+            peak_memory_mb=None,
+            resolution=f"{rw}x{rh}",
+            duration_s=round(float(rf) / 16.0, 3),
+            raw_status=res,
+        )
 
     def generate(
         self,
@@ -90,6 +243,20 @@ class MiniMaxH3Client:
         num_inference_steps: int | None = None,
         on_submitted: Callable[[str], None] | None = None,
     ) -> GenerationResult:
+        if self._is_unified_gateway():
+            return self._generate_unified(
+                task=task,
+                prompt=prompt,
+                output_path=Path(output_path),
+                conditions=conditions or [],
+                duration_seconds=duration_seconds,
+                short_edge=short_edge,
+                aspect_ratio=aspect_ratio,
+                seed=seed,
+                num_inference_steps=num_inference_steps,
+                on_submitted=on_submitted,
+            )
+
         t0 = time.time()
         payload: dict[str, Any] = {
             "task": task,
@@ -109,7 +276,7 @@ class MiniMaxH3Client:
         out = Path(output_path).expanduser().resolve()
         out.parent.mkdir(parents=True, exist_ok=True)
 
-        with httpx.Client(timeout=httpx.Timeout(120.0, connect=15.0)) as client:
+        with _httpx_client(self.base_url, timeout=httpx.Timeout(120.0, connect=15.0)) as client:
             resp = client.post(f"{self.base_url}/v1/videos", json=payload)
             if resp.status_code >= 400:
                 raise RuntimeError(f"POST /v1/videos failed ({resp.status_code}): {resp.text}")
@@ -170,10 +337,18 @@ class VideoInpaintClient:
         self.poll_interval_s = poll_interval_s
 
     def health(self) -> dict[str, Any]:
-        with httpx.Client(timeout=10.0) as client:
+        with _httpx_client(self.base_url, timeout=10.0) as client:
             resp = client.get(f"{self.base_url}/health")
             resp.raise_for_status()
             return resp.json()
+
+    def _is_unified_gateway(self) -> bool:
+        try:
+            h = self.health()
+            eps = h.get("endpoints")
+            return isinstance(eps, list) and "/v1/video/inpaint" in eps
+        except Exception:
+            return False
 
     def inpaint(
         self,
@@ -187,7 +362,62 @@ class VideoInpaintClient:
         num_inference_steps: int = 28,
     ) -> GenerationResult:
         t0 = time.time()
-        payload: dict[str, Any] = {
+        out = Path(output_path).expanduser().resolve()
+        out.parent.mkdir(parents=True, exist_ok=True)
+
+        if self._is_unified_gateway():
+            w, h = _target_dims_unified(384, "16:9", phase2=True)
+            mp = Path(mask_path).expanduser().resolve()
+            is_img_mask = mp.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+            payload: dict[str, Any] = {
+                "task_id": "R3c_01",
+                "turn_id": 2,
+                "prompt": prompt,
+                "width": w,
+                "height": h,
+                "frames": 39,
+                "steps": min(int(num_inference_steps), 20),
+                "seed": 42 if seed is None else int(seed),
+                "strength": 1.0,
+                "contact_sheet": False,
+                "source_video_b64": _uri_to_raw_b64(video_path),
+            }
+            if is_img_mask:
+                payload["mask_image_b64"] = _uri_to_raw_b64(mask_path)
+            else:
+                payload["mask_video_b64"] = _uri_to_raw_b64(mask_path)
+            with _httpx_client(self.base_url, timeout=httpx.Timeout(self.timeout_s, connect=15.0)) as client:
+                resp = client.post(f"{self.base_url}/v1/video/inpaint", json=payload)
+                if resp.status_code >= 400:
+                    raise RuntimeError(f"POST /v1/video/inpaint failed ({resp.status_code}): {resp.text}")
+                res = resp.json()
+                if res.get("status") not in ("ok", "completed"):
+                    raise RuntimeError(f"Unified H3 inpaint failed: {res}")
+                artifacts = res.get("artifact_urls") or {}
+                mp4_rel = artifacts.get("mp4") or res.get("output_path_or_url")
+                if not mp4_rel:
+                    raise RuntimeError(f"Unified H3 inpaint returned no mp4 artifact URL: {res}")
+                dl_url = mp4_rel if str(mp4_rel).startswith(("http://", "https://")) else f"{self.base_url}/{str(mp4_rel).lstrip('/')}"
+                with client.stream("GET", dl_url) as dl:
+                    dl.raise_for_status()
+                    with out.open("wb") as fh:
+                        for chunk in dl.iter_bytes(chunk_size=1024 * 256):
+                            fh.write(chunk)
+            wall_s = round(time.time() - t0, 3)
+            rw, rh = res.get("width") or w, res.get("height") or h
+            rf = res.get("frames") or 39
+            return GenerationResult(
+                job_id=str(res.get("run_id") or f"unified_inp_{int(t0)}"),
+                output_path=str(out),
+                wall_time_s=wall_s,
+                inference_time_s=res.get("gpu_seconds"),
+                peak_memory_mb=None,
+                resolution=f"{rw}x{rh}",
+                duration_s=round(float(rf) / 16.0, 3),
+                raw_status=res,
+            )
+
+        payload = {
             "prompt": prompt,
             "source_video_uri": path_or_url_to_uri(video_path),
             "mask_video_uri": path_or_url_to_uri(mask_path),
@@ -195,10 +425,8 @@ class VideoInpaintClient:
             "seed": seed,
             "num_inference_steps": num_inference_steps,
         }
-        out = Path(output_path).expanduser().resolve()
-        out.parent.mkdir(parents=True, exist_ok=True)
 
-        with httpx.Client(timeout=httpx.Timeout(180.0, connect=15.0)) as client:
+        with _httpx_client(self.base_url, timeout=httpx.Timeout(180.0, connect=15.0)) as client:
             resp = client.post(f"{self.base_url}/v1/inpaint", json=payload)
             if resp.status_code >= 400:
                 raise RuntimeError(f"POST /v1/inpaint failed ({resp.status_code}): {resp.text}")
