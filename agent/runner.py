@@ -228,12 +228,21 @@ def build_agents_md(
         else ""
     )
 
+    svg_tools = []
+    for mod in ("cairosvg", "resvg_py", "svgwrite"):
+        try:
+            __import__(mod)
+            svg_tools.append(mod)
+        except Exception:
+            pass
+    svg_note = f", {', '.join(f'`{m}`' for m in svg_tools)}" if svg_tools else ""
+
     return f"""# Workspace Tool Reference
 
 Produce the requested video and save it at `./final.mp4` (H.264 / yuv420p MP4). Operate strictly inside the current workspace directory (`./`).
 {mode_section}
 ## Local Tools
-- `python3`: pre-installed `PIL`, `matplotlib`, `cv2`, `numpy`, `scipy`, `imageio`, `imageio_ffmpeg`{lib_note}{preflight_note}
+- `python3`: pre-installed `PIL`, `matplotlib`, `cv2`, `numpy`, `scipy`, `imageio`, `imageio_ffmpeg`{svg_note}{lib_note}{preflight_note}
 - `blender`: headless CLI (`{blender_bin} --background --factory-startup --python-exit-code 1 --python script.py`).{blender_mcp_note}
 - `node` / `npx` and `ffmpeg` (on `PATH`; use `dit-tool media-info` instead of `ffprobe`)
 
