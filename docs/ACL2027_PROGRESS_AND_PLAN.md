@@ -1,4 +1,4 @@
-# CodeDiT-Bench 实验进展与 ACL 2027 冲刺规划（仓库同步版）
+# CodeDiT-Bench 实验进展与 ACL 2027 冲刺规划（主会话同步版）
 
 > [!IMPORTANT]
 > **紧迫时间锚点（ACL 2027 · January 2027 ARR Cycle）**
@@ -11,7 +11,7 @@
 >   2. **RSI 停止规则**：最多自动迭代到 `H4`（或连续 2 轮未刷新 Champion 早停），冻结最优 `H*`；
 >   3. **Held-out 核心 4 方主表优先打满全量 60 题**：冻结 `H*` 后，**先不跑 4 组 `fixed_*`**，集中额度在 Held-out `tasks/v1` 上优先跑齐 **`Pure-Code`（已有 76/76） vs `Pure-DiT`（已有 76/76） vs `H0_baseline` vs `Ours (H*)`**（先出 `audit/calibration_split_24tasks.json` 24 题快表，紧接着直接补满全量 **60 题 / 76 turns**），全部按统一 `ffef48c` + 零上下文跨家族 Gemini 盲评跑齐，并从 **`H0` 与 `H*` 的实际执行轨迹**中统计各自在不同任务区（`R1 / R2 / R3a / R3b / R3c / R3d`）选用的 Code+DiT 结合形式分布；
 >   4. **P1 可选消融（`12/31 16:38` 额度刷新后）**：将 4 组 `fixed_*`（`fixed_splice` / `fixed_keyframe` / `fixed_inpaint` / `fixed_proxy`）降级为 12/31 额度重置后的可选消融，与组件消融（`w/o preflight` / `w/o skills`）、Cross-Judge 及跨底座迁移（`H*` → DeepSeek）一并补齐；
->   5. **里程碑自动更新**：每完成关键节点（`H3` 终榜 / `H*` 冻结 / 24 题快表 / 60 题全量 4 方主表与轨迹结合分布 / 人工校准 / P1 消融）同步刷新本文件、对应本地产出 与离线单文件视觉对比网页。
+>   5. **里程碑自动更新**：每完成关键节点（`H3` 终榜 / `H*` 冻结 / 24 题快表 / 60 题全量 4 方主表与轨迹结合分布 / 人工校准 / P1 消融）同步刷新本文件、[ACL2027_PROGRESS_AND_PLAN.md](file:///Users/rentianfei/.gemini/antigravity/brain/fedd5cfb-7a00-4c31-b3bf-eb7f8933dadd/scratch/nopnor_CodeDiT-Bench/docs/ACL2027_PROGRESS_AND_PLAN.md) 与离线单文件视觉对比网页。
 
 ---
 
@@ -60,18 +60,31 @@ flowchart LR
 
 ---
 
-## 三、我们目前做了什么？证明了什么结论？（截至 `2026-12-25 22:55`）
+## 三、我们目前做了什么？证明了什么结论？（截至 `2026-12-25 23:55`）
 
 ### 3.1 已完成的基础设施与资产（全部落盘且通过单测）
 - **零泄露任务与资产体系**：60 题核心 Held-out `tasks/v1`（76 turns，其中 36 题为由弱到强的 4 级混合耦合：`R3a` 9 题、`R3b` 8 题、`R3c` 10 题/26 turns、`R3d` 9 题）+ 15 题零重叠 `tasks/dev_rsi`（18 turns）+ 120 题 `v1_full` + 12 个 SHA-256 校验资产，私有 HF 仓库已同步锁定。
 - **双轨对称评测引擎（已冻结至 `ffef48c`）**：Track-1 确定性校验（OCR + 顺序、5 类 RK4 物理模型、多轮局部保真与空编辑检测）+ 对称最短板 AND-Gate（$J = \min_k s_k \cdot \sum w_i s_i$，硬违规一票清零）+ 跨家族零上下文盲评（6 帧拼图 + 1:1 ROI 原像素裁切 + 编辑 Before/After 板）；已修复 OCR 空格/数学符号、静态红点干扰抛体追踪、首帧淡入误杀 3 个评测 bug 及 Turn-3 内存峰值问题（36/36 单测通过）。
 - **去剧透 Same-Model Meta-Harness RSI 闭环 + 4 道防 Hack 铁门**：Gatekeeper Critic 静态扫描（0 违规放行）+ Dev/Held-out 硬防火墙 + 跨家族盲评 + Pareto 跨分支重组。
 - **已落盘视频与可视化审计台**：
-  - `tasks/v1`：`Pure-Code (gpt-5.6-terra)` **76/76 视频已全量生成**；`Pure-DiT (MiniMax-H3)` **76/76 视频已全量生成**；
+  - `tasks/v1`：`Pure-Code (gpt-5.6-terra)` **76/76 视频已全量生成且在 `ffef48c` 下完成 Track-1 重评（76/76 T1 `70.6%`）**；`Pure-DiT (MiniMax-H3)` **76/76 视频已全量生成**；**两者的 Held-out 24 题平衡子集（29 turns）均已完成统一 `ffef48c` + 零上下文跨家族 Gemini 盲评，正式锁定首张 Held-out 互补悬崖基线表！**
   - `tasks/dev_rsi`：**`H0_baseline`（18/18）、`H1`（17/18）、`H2`（18/18）、`H3`（18/18）均已按统一 `ffef48c` 口径完成跨家族 Gemini 盲评并归档至 `rsi_archive/`**；**`H3` 以 `44.4%` Joint Pass（`R3_hybrid` 翻倍至 `18.2%`、`0/0/0` 异常）正式晋级新 Champion**！
-  - 本机离线单文件防 Hack 视觉审计网页（已升级合入 **`H0 vs H1 vs H2 vs H3`** 四代全量 18 回合）：对应本地产出（同步脚本 对应本地产出）。
+  - 本机离线单文件防 Hack 视觉审计网页（已升级合入 **`H0 vs H1 vs H2 vs H3`** 四代全量 18 回合）：[index.html](file:///Users/rentianfei/.gemini/antigravity/brain/fedd5cfb-7a00-4c31-b3bf-eb7f8933dadd/visualizer/index.html)（同步脚本 [build_visualizer.py](file:///Users/rentianfei/.gemini/antigravity/brain/fedd5cfb-7a00-4c31-b3bf-eb7f8933dadd/scratch/build_visualizer.py)）。
 
-### 3.2 已验证的定量进展（`tasks/dev_rsi`，统一 `ffef48c` 口径 + 跨家族 Gemini 盲评）
+### 3.2 已验证的定量进展
+
+#### (A) Held-out `tasks/v1` 24 题平衡子集（29 turns）单模态基线互补悬崖（统一 `ffef48c` 口径 + 零上下文跨家族 Gemini 盲评）
+
+| 系统（Held-out 24 题 / 29 turns） | 总 Joint Pass | Zero-Viol | Mean Min-Axis | Mean Score | `R1` (8) | `R2` (6) | `R3_hybrid` (15) | `R3a` (2) | `R3b` (2) | `R3c` (8) | `R3d` (3) | 异常 (B/F/J) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`Pure-Code`** (`gpt-5.6-terra`) | `13.8%` (4/29) | `58.6%` (17/29) | `0.271` | `0.158` | **`50.0%`** (4/8) | `0.0%` (0/6) | `0.0%` (0/15, T1 `85.7%`) | `0.0%` | `0.0%` | `0.0%` | `0.0%` | `0/2/0` |
+| **`Pure-DiT`** (`MiniMax-H3`) | `20.7%` (6/29) | `48.3%` (14/29) | `0.439` | `0.284` | `0.0%` (0/8) | **`66.7%`** (4/6) | `13.3%` (2/15, T1 `28.6%`) | `0.0%` | `50.0%` | `12.5%` (仅 T1) | `0.0%` | `0/0/0` |
+| `H0_baseline` (Unified Zero-Prior) | *待 `server39` 恢复后跑* | — | — | — | — | — | — | — | — | — | — | — |
+| `Ours (H*)` (Frozen RSI Champion) | *待 `H*` 冻结后跑* | — | — | — | — | — | — | — | — | — | — | — |
+
+> 注：`Pure-DiT` 原 `docs/h3_full_v1/results.json` 早于 `ffef48c`，本表已对其 29 turns 全部 OCR 约束严格应用 `ffef48c` 的 `_norm_text` + `_match_cer`（纠正了 `R1_08 / R1_10 / R3b_02 / R3c_02_t1` 4 处空格误判，使 `R3c_02_t1` 公平晋级 PASS），确保四方 100% 同口径对比。
+
+#### (B) Dev RSI 进化轨迹（`tasks/dev_rsi`，15 题 / 18 turns，统一 `ffef48c` 口径 + 零上下文跨家族 Gemini 盲评）
 
 | 候选 Harness | 状态 | Joint Pass | Zero-Viol | Mean Min-Axis | Mean Score | `R1` (4) | `R2` (3) | `R3_hybrid` (11) | Mean DiT Frac | Pareto 胜出 | 首要瓶颈 |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
@@ -80,11 +93,12 @@ flowchart LR
 | `H2` | promoted | `38.9%` (7/18) | `72.2%` | `0.541` | `0.438` | `100.0%` | `66.7%` | `9.1%` (1/11) | `25%` | 7 / 18 | `presentation` |
 | **`H3` ★** | **promoted** | **`44.4%` (8/18)** | **`72.2%`** | **`0.556`** | `0.425` | **`100.0%`** | **`66.7%`** | **`18.2%` (2/11)** | `17%` | 4 / 18 | `presentation` |
 
-### 3.3 目前已证明的 4 条硬结论
-1. **“工具全给 ≠ 会用”实锤成立**：零先验 `H0_baseline` 虽拥有全部 Code/Blender 与 DiT 工具，但在 `R3_hybrid` 上通过率为 **`0.0% (0/11)`**，整体仅 `16.7%`。
-2. **无蒸馏 Same-Model RSI 连续 4 代单调跃升且非 Hack**：在内外层严格同模型（`gpt-5.6-terra`）+ 跨家族盲评下，`H0 → H1 → H2 → H3` 呈现稳定单调突破——Joint Pass **`16.7% → 17.6% → 38.9% → 44.4%`（+27.7 pp / 2.66×）**、Mean Min-Axis **`0.456 → 0.466 → 0.541 → 0.556`**、异常数彻底清零（`0 blank / 0 frozen / 0 jump`）、**`R3_hybrid` 连续翻倍（`0% → 0% → 9.1% → 18.2%`）**：`H3` 自主新增的 `acceptance-framing` 技能直接解决了 `R3a_13` 冰川亮雪 HUD 过曝问题（`0.446 → 0.799 PASS`）并攻克了 `R3b_09` 线框→H3 写实庭院→蓝图立面（`wf=H2`, `0.310 → 0.481 → 0.696 PASS`，10/10 rubric 满分！），同时 `temporal-coverage` 彻底根治了 `R3c_12_t1` 的静帧冻结。
-3. **Pareto 跨分支重组显著优于线性贪心**：`H0/H1/H2/H3` 各自在 Pareto 前沿上拥有独立胜出题（`1 / 6 / 7 / 4`），`H2` 与 `H3` 通过跨分支吸收优势技能持续刷新全局 Champion。
-4. **核心瓶颈聚焦 `R3c / R3d` 的写实-控制耦合（Modality Inertia）**：`H3` 已完全攻克 `R1`（`100%`）、稳住 `R2`（`66.7%`，`R2_13` 达 `0.839`）并打通 `R3a` 与 `R3b`，剩余失败高度集中在 `R3b_10 / R3c_11 / R3c_12 / R3d_10 / R3d_11` 退回纯代码 `wf=C`（`photorealism` 仅 `0.08–0.48`）——这正是 `H4` 最后一轮冲刺与后续 Held-out 60 题轨迹耦合分布分析的黄金论据。
+### 3.3 目前已证明的 5 条硬结论
+1. **Held-out Code vs DiT 互补悬崖与混合区双坍缩（实锤定量化）**：在 24 题平衡 Held-out 集上，`Pure-Code` 在 `R1` 领先 **+50.0 pp**（`50.0% vs 0.0%`），`Pure-DiT` 在 `R2` 领先 **+66.7 pp**（`66.7% vs 0.0%`）；但在 `R3_hybrid` 上两者双双坍缩——`Pure-Code` 虽拿到 **`85.7%` Track-1 精确约束通过率**（`R3a`/`R3c` 均 `100%`），却因退回 2D 矢量图（`photorealism` 仅 `0.10–0.16`）导致 Joint Pass 归零（**`0.0%`, 0/15**）；`Pure-DiT` 虽写实度达 `0.78–0.91`，却因文本/物理/局部保真失控仅得 **`13.3%` (2/15)**（`R3a` 0%、`R3d` 0%、全部 5 个多轮编辑回合 `R3c_t2/t3` 为 **0/5**）。
+2. **“工具全给 ≠ 会用”实锤成立**：零先验 `H0_baseline` 虽拥有全部 Code/Blender 与 DiT 工具，但在 `R3_hybrid` 上通过率为 **`0.0% (0/11)`**，整体仅 `16.7%`。
+3. **无蒸馏 Same-Model RSI 连续 4 代单调跃升且非 Hack**：在内外层严格同模型（`gpt-5.6-terra`）+ 跨家族盲评下，`H0 → H1 → H2 → H3` 呈现稳定单调突破——Joint Pass **`16.7% → 17.6% → 38.9% → 44.4%`（+27.7 pp / 2.66×）**、Mean Min-Axis **`0.456 → 0.466 → 0.541 → 0.556`**、异常数彻底清零（`0 blank / 0 frozen / 0 jump`）、**`R3_hybrid` 连续翻倍（`0% → 0% → 9.1% → 18.2%`）**：`H3` 自主新增的 `acceptance-framing` 技能直接解决了 `R3a_13` 冰川亮雪 HUD 过曝问题（`0.446 → 0.799 PASS`）并攻克了 `R3b_09` 线框→H3 写实庭院→蓝图立面（`wf=H2`, `0.310 → 0.481 → 0.696 PASS`，10/10 rubric 满分！），同时 `temporal-coverage` 彻底根治了 `R3c_12_t1` 的静帧冻结。
+4. **Pareto 跨分支重组显著优于线性贪心**：`H0/H1/H2/H3` 各自在 Pareto 前沿上拥有独立胜出题（`1 / 6 / 7 / 4`），`H2` 与 `H3` 通过跨分支吸收优势技能持续刷新全局 Champion。
+5. **核心瓶颈聚焦 `R3c / R3d` 的写实-控制耦合（Modality Inertia）**：`H3` 已完全攻克 `R1`（`100%`）、稳住 `R2`（`66.7%`，`R2_13` 达 `0.839`）并打通 `R3a` 与 `R3b`，剩余失败高度集中在 `R3b_10 / R3c_11 / R3c_12 / R3d_10 / R3d_11` 退回纯代码 `wf=C`（`photorealism` 仅 `0.08–0.48`）——这正是 `H4` 最后一轮冲刺与后续 Held-out 60 题轨迹耦合分布分析的黄金论据。
 
 ---
 
@@ -95,7 +109,7 @@ flowchart LR
 | 优先级 | 缺失模块 | 状态 | 具体做法 | 预计耗时 / 额度 |
 |---|---|---|---|---|
 | **P0** | **1. `R3_hybrid` 破局与冻结 `H*`** | 🟡 冲刺最终轮（**`H3` 已晋级 `44.4% / R3 18.2%`**；待 `server39` 恢复后跑最终轮 `H4` 随即冻结 `H*`） | 最多自动迭代至 `H4`（或连续 2 轮未刷新 Champion 早停），冻结最优 `H*` 并人工审计源码。 | `12/25 晚 ~ 12/26 上午`（~7% 额度） |
-| **P0** | **2. Held-out `tasks/v1` 核心 4 方全量对比（24 题快表 → 60 题全量）+ 轨迹结合形式统计** | ⬜ 待启动（`H*` 冻结后立刻自动接续） | **先不跑 `fixed_*`**，集中额度优先跑齐 **`Pure-Code`（已有 76/76） vs `Pure-DiT`（已有 76/76） vs `H0_baseline` vs `Ours (H*)`**：先在 `calibration_split_24tasks.json` 出 24 题快表，紧接着直接补满全量 **60 题（76 turns）**，统一 `ffef48c` + 零上下文 Gemini 盲评，并从 `H0` 与 `H*` 执行轨迹提取各任务区实际选用的 Code+DiT 结合形式分布与按结合形式分层的通过率。 | `12/26 ~ 12/28`（~40–48% 额度，正好高效打满本周期剩余额度） |
+| **P0** | **2. Held-out `tasks/v1` 核心 4 方全量对比（24 题快表 → 60 题全量）+ 轨迹结合形式统计** | 🟡 进行中（**`Pure-Code` & `Pure-DiT` 24 题双盲基线已锁榜**；待 `H*` 冻结后立刻补齐 `H0` & `H*` 并扩满 60 题） | **先不跑 `fixed_*`**，集中额度优先跑齐 **`Pure-Code`（已有 76/76） vs `Pure-DiT`（已有 76/76） vs `H0_baseline` vs `Ours (H*)`**：先在 `calibration_split_24tasks.json` 出 24 题快表，紧接着直接补满全量 **60 题（76 turns）**，统一 `ffef48c` + 零上下文 Gemini 盲评，并从 `H0` 与 `H*` 执行轨迹提取各任务区实际选用的 Code+DiT 结合形式分布与按结合形式分层的通过率。 | `12/26 ~ 12/28`（~40–48% 额度，正好高效打满本周期剩余额度） |
 | **P0** | **3. 2 人人工盲评校准 + 防 Hack 透明审计** | ⬜ 待启动 | 从 60 题核心 4 方结果中分层抽 **36–48 个回合**，2 名标注员独立盲评算 Krippendorff's $\alpha$ / Spearman $\rho$；审定 `H*` 源码与关键 `.mp4` 原视频。 | `12/28 ~ 12/29`（0 额度） |
 | **P0** | **4. 完整 8 页 ACL LaTeX 初稿 + 核心图表** | ⬜ 待启动 | Figure 1（耦合光谱与框架图）、Table 1（全量 60 题 4 方 × 6 区主表）、Figure 2（RSI 曲线 + `H0 vs H*` 轨迹结合形式分布热力图）、Table 2（人工校准与消融占位）、Figure 3（定性 4 方视觉对比）、Section 6（误差与机理分析）+ Limitations / Ethics。 | `12/29 ~ 01/01` |
 | **P1** | **5. 可选固定结合形式消融（`fixed_*`）+ 组件消融 + 跨底座迁移** | ⬜ 降级至 12/31 16:38 额度刷新后 | ① 在 24 题子集补跑 4 组平权 `fixed_splice / fixed_keyframe / fixed_inpaint / fixed_proxy` 消融；② 补 `H* w/o preflight` / `w/o skills` 组件消融；③ 补 **Cross-Judge** 与 **跨底座迁移（`H*` → DeepSeek 24 题）**。 | `12/31 晚 ~ 01/02` |
@@ -107,7 +121,7 @@ flowchart LR
 
 | 日期 | 剩余天数 | 核心里程碑（当日必须落地） |
 |---|---:|---|
-| **12/25（今天）** | T-10 | 自动跑完 `H3` + 盲评归档 + 合入视觉对比网页；同步把已有 `Pure-Code` & `Pure-DiT` 的 24 题子集按 `ffef48c` 统一重评与盲评。 |
+| **12/25（今天）** | T-10 | ✅ 已完成：`H3` 终榜归档（`44.4%` 新 Champion）+ 四代离线视觉审计网页 + **`Pure-Code` & `Pure-DiT` 24 题 Held-out 统一 `ffef48c` 盲评互补悬崖基线锁榜**。 |
 | **12/26（周六）** | T-9 | 按停止规则决定是否补 `H4` 或直接冻结 **`H*`**；人工审计 `H*` 源码；立刻启动 Held-out **`H0_baseline` + `Ours (H*)`**（先跑 `calibration_split_24tasks.json` 24 题快表）。 |
 | **12/27（周日）** | T-8 | 产出 24 题 4 方快表，并立刻连续扩满 Held-out **全量 60 题（76 turns）的 `H0_baseline` & `Ours (H*)`** + 全量盲评，同步统计 `H0 vs H*` 执行轨迹结合形式分布。 |
 | **12/28（周一）** | T-7 | 锁定 **全量 60 题核心 4 方主表（Table 1）与结合形式分布图**；生成 36–48 回合人工盲评包，完成 **2 人人工盲评校准** + 误差归因分类；起草论文框架与 Method/Benchmark。 |
