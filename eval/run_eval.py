@@ -239,6 +239,7 @@ def evaluate_submissions(
         registry = {a["asset_id"]: a for a in assets["assets"]}
     current_task = None
     loaded_videos = {}
+    loaded_video_paths = {}
     prev_turn_passed_map = {}
     results = []
     for rec in sorted(records, key=lambda r: (r["task_id"], r["turn_id"])):
@@ -251,6 +252,7 @@ def evaluate_submissions(
         turn1_frames = None
         if current_task != tid:
             loaded_videos.clear()
+            loaded_video_paths.clear()
             gc.collect()
             current_task = tid
             task_ref_images = _load_ref_images(task, registry) if registry else {}
@@ -262,9 +264,11 @@ def evaluate_submissions(
             vpath = submissions_dir / vpath
         frames, meta = video_io.load_video(vpath)
         if len(task["turns"]) > 1:
+            loaded_video_paths[(tid, turn_id)] = vpath
             loaded_videos[(tid, turn_id)] = frames
         prev_frames = loaded_videos.get((tid, turn_id - 1)) if turn_id > 1 else None
         turn1_frames = loaded_videos.get((tid, 1)) if turn_id > 2 else None
+        lazy_turn1_path = loaded_video_paths.get((tid, 1)) if (turn_id >= 3 and turn1_frames is None) else None
 
         cs_path = contacts_dir / f"{tid}_t{turn_id}_{rec['workflow']}.png"
         video_io.save_contact_sheet(
@@ -312,6 +316,41 @@ def evaluate_submissions(
             c["id"]: _eval_constraint(task, turn, c, frames, meta, prev_frames, turn1_frames=turn1_frames)
             for c in turn["constraints"]
         }
+        if lazy_turn1_path is not None:
+            pres_cs = [
+                c for c in turn["constraints"]
+                if c["type"] == "preserve_region" and constraint_evals.get(c["id"], {}).get("status") == "ok"
+            ]
+            if pres_cs:
+                prev_frames = None
+                loaded_videos.pop((tid, turn_id - 1), None)
+                gc.collect()
+                turn1_frames, _ = video_io.load_video(lazy_turn1_path)
+                for c in pres_cs:
+                    spec = c["spec"]
+                    psnr_min = spec.get("psnr_min", 28.0)
+                    ucr_max = spec.get("ucr_max", 0.08)
+                    step_res = constraint_evals[c["id"]]
+                    cum_res = preservation.eval_preservation(
+                        turn1_frames, frames, psnr_min=psnr_min, ucr_max=ucr_max
+                    )
+                    if cum_res.get("status") != "ok":
+                        constraint_evals[c["id"]] = cum_res
+                    else:
+                        cumulative_drift = (
+                            cum_res["outside_mask_psnr"] < psnr_min
+                            or cum_res["outside_mask_ucr"] > ucr_max
+                        )
+                        constraint_evals[c["id"]] = {
+                            **step_res,
+                            "cumulative_psnr": cum_res["outside_mask_psnr"],
+                            "cumulative_ucr": cum_res["outside_mask_ucr"],
+                            "cumulative_full_ssim": cum_res["full_frame_ssim"],
+                            "cumulative_drift": cumulative_drift,
+                            "passed": bool(step_res["passed"] and not cumulative_drift),
+                        }
+                turn1_frames = None
+                gc.collect()
         t1_bools = [v["passed"] for v in constraint_evals.values() if isinstance(v.get("passed"), bool)]
         track1_pass_rate = round(sum(t1_bools) / len(t1_bools), 4) if t1_bools else None
 
@@ -362,6 +401,9 @@ def evaluate_submissions(
             "joint_pass": joint_pass,
             "contact_sheet": str(cs_path),
         })
+        if video_metrics_mode == "fast" and frames.nbytes > 50_000_000:
+            for k in [k for k in loaded_videos if k != (tid, turn_id)]:
+                loaded_videos.pop(k, None)
         frames = None
         prev_frames = None
         turn1_frames = None

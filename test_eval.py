@@ -911,6 +911,68 @@ def test_coupled_causality_verifier_and_scoring():
     assert s_plain["axis_scores"]["causality"] is None and s_plain["joint_pass"] is True
 
 
+def test_eval_false_negative_regressions():
+    """Regression tests for OCR spacing/Unicode, static HUD distractor, and 1-frame fade-in."""
+    from eval import video_metrics as vm
+
+    # 1. OCR: space-omitted RapidOCR tokens & Greek/degree/subscript symbols match cleanly,
+    #    while wrong digits/strings still fail strictly.
+    assert ocr_eval._match_cer(ocr_eval._norm_text("ALL 3 CHECKS PASSED"), ocr_eval._norm_text("ALL3CHECKSPASSED")) == 0.0
+    assert ocr_eval._match_cer(ocr_eval._norm_text("delta_min = 38.9 deg"), ocr_eval._norm_text("δ_min = 38.9°")) == 0.0
+    assert ocr_eval._match_cer(ocr_eval._norm_text("theta_1 = 42.0 deg"), ocr_eval._norm_text("θ₁ = 42.0°")) == 0.0
+    assert ocr_eval._match_cer(ocr_eval._norm_text("theta_1 = 42.0 deg"), ocr_eval._norm_text("θ₁ = 55.0°")) > 0.10
+    assert ocr_eval._match_cer(ocr_eval._norm_text("ALL 3 CHECKS PASSED"), ocr_eval._norm_text("ALL 2 CHECKS FAILED")) > 0.20
+
+    # 2. Tracker: static red HUD box larger than the red projectile ball must NOT hijack tracking,
+    #    while a physically wrong straight-line ball with the same red HUD box must STILL fail.
+    gt = P.projectile(6.0, 45, 9.81)
+    fps, n, h, w = 16, 24, 240, 360
+    good_hud = np.full((n, h, w, 3), 0.9, dtype=np.float32)
+    bad_hud = np.full((n, h, w, 3), 0.9, dtype=np.float32)
+    # Huge static red HUD banner (30x120 = 3600 px >> ~450 px ball) present on all frames
+    good_hud[:, 10:40, 200:320] = [0.9, 0.1, 0.1]
+    bad_hud[:, 10:40, 200:320] = [0.9, 0.1, 0.1]
+    scale = 75.0
+    for f in range(n):
+        t = min(f / fps, gt["t_end"])
+        xm = float(np.interp(t, gt["t"], gt["x"]))
+        ym = float(np.interp(t, gt["t"], gt["y"]))
+        _draw_disc(good_hud[f], 40.0 + xm * scale, 200.0 - ym * scale, 12, [0.9, 0.1, 0.1])
+        _draw_disc(bad_hud[f], 40.0 + f * 10.0, 160.0, 12, [0.9, 0.1, 0.1])
+    res_good = trackers.eval_projectile(good_hud, {"v0": 6.0, "angle_deg": 45, "g": 9.81, "h0": 0.0}, color="red", fps=fps)
+    res_bad = trackers.eval_projectile(bad_hud, {"v0": 6.0, "angle_deg": 45, "g": 9.81, "h0": 0.0}, color="red", fps=fps)
+    assert res_good["status"] == "ok" and res_good["passed"], res_good
+    assert res_bad["status"] == "ok" and not res_bad["passed"] and not res_bad["concave_down"], res_bad
+
+    # Static stationary ball (no motion at all) still falls back and fails
+    still = np.full((n, h, w, 3), 0.9, dtype=np.float32)
+    for f in range(n):
+        _draw_disc(still[f], 120.0, 140.0, 12, [0.9, 0.1, 0.1])
+    res_still = trackers.eval_projectile(still, {"v0": 6.0, "angle_deg": 45, "g": 9.81, "h0": 0.0}, color="red", fps=fps)
+    assert not res_still["passed"], res_still
+
+    # 3. Temporal anomalies: 1-frame black fade-in at f=0 (0.8% of 120 frames) is NOT corrupt,
+    #    whereas an interior black frame OR >=3 consecutive edge black frames IS corrupt.
+    clip = np.full((120, 64, 64, 3), 0.25, dtype=np.float32)
+    for f in range(120):
+        _draw_disc(clip[f], 10 + (f % 44), 32, 6, [0.85, 0.2, 0.2])
+    fade_in = clip.copy()
+    fade_in[0] = 0.0
+    fade_in[-1] = 0.0
+    tm_fade = vm.eval_temporal_anomalies(fade_in, motion_required=True)
+    assert tm_fade["is_blank_or_corrupt"] is False and tm_fade["blank_frames"] == [0, 119] and tm_fade["max_blank_run"] == 1
+
+    interior = clip.copy()
+    interior[60] = 0.0
+    tm_int = vm.eval_temporal_anomalies(interior, motion_required=True)
+    assert tm_int["is_blank_or_corrupt"] is True
+
+    long_edge = clip.copy()
+    long_edge[:3] = 0.0
+    tm_edge = vm.eval_temporal_anomalies(long_edge, motion_required=True)
+    assert tm_edge["is_blank_or_corrupt"] is True and tm_edge["max_blank_run"] == 3
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

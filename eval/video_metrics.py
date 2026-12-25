@@ -55,6 +55,7 @@ def eval_temporal_anomalies(frames: np.ndarray, motion_required: bool = True) ->
         return {
             "blank_frame_ratio": 1.0,
             "blank_frames": [],
+            "max_blank_run": 0,
             "frozen_frame_ratio": 1.0,
             "max_static_run": 0,
             "temporal_flicker_l1": 0.0,
@@ -102,9 +103,24 @@ def eval_temporal_anomalies(frames: np.ndarray, motion_required: bool = True) ->
     smooth = float(1.0 / (1.0 + flicker / (0.001 + float(d.mean()))))
     max_len = max(1, len(d))
 
+    # Tolerate 1-2 frame edge fade-in/fade-out black frames at start/end of a normal clip,
+    # while still flagging sustained black runs (>=3 frames), >=5% blank frames, or any
+    # interior blank/corrupt frame.
+    max_blank_run = 0
+    cur_blank_run = 0
+    prev_b = -2
+    for idx_b in blank:
+        cur_blank_run = (cur_blank_run + 1) if idx_b == prev_b + 1 else 1
+        max_blank_run = max(max_blank_run, cur_blank_run)
+        prev_b = idx_b
+    blank_ratio = len(blank) / n
+    interior_blank = any(2 <= i <= n - 3 for i in blank) if n >= 6 else bool(blank)
+    is_blank_or_corrupt = bool(blank_ratio >= 0.05 or max_blank_run >= 3 or interior_blank)
+
     return {
-        "blank_frame_ratio": round(len(blank) / n, 4),
+        "blank_frame_ratio": round(blank_ratio, 4),
         "blank_frames": blank[:20],
+        "max_blank_run": int(max_blank_run),
         "frozen_frame_ratio": round(frozen, 4),
         "max_static_run": int(longest),
         "temporal_flicker_l1": round(flicker, 5),
@@ -114,7 +130,7 @@ def eval_temporal_anomalies(frames: np.ndarray, motion_required: bool = True) ->
         "dynamic_pixel_fraction": round(float(np.mean(changes or [0.0])), 4),
         "spatial_autocorr": round(float(np.mean(corr)), 4),
         "chroma_richness": round(float(np.mean(colors)), 4),
-        "is_blank_or_corrupt": bool(blank),
+        "is_blank_or_corrupt": is_blank_or_corrupt,
         "is_frozen_static": bool(motion_required and (frozen >= 0.93 or longest >= 0.88 * max_len)),
         "has_abrupt_jump": bool(float(d.max()) > 0.13 and jump > 6.0),
     }

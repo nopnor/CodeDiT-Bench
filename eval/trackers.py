@@ -29,8 +29,46 @@ def _color_mask(v, color):
     raise ValueError(f"Unknown color '{color}'")
 
 
-def track_colors(frames, colors, min_px=120):
+def _track_mask(mask, n, h, w, min_px, st):
+    xy = np.full((n, 2), np.nan, dtype=np.float32)
+    xy_px = np.full((n, 2), np.nan, dtype=np.float32)
+    bbox = np.full((n, 4), np.nan, dtype=np.float32)
+    area = np.zeros(n, dtype=np.float32)
+    present = np.zeros(n, dtype=bool)
+    for f in range(n):
+        mf = ndimage.binary_opening(mask[f], structure=st)
+        lab, num = ndimage.label(mf)
+        if num == 0:
+            continue
+        sizes = ndimage.sum(mf, lab, range(1, num + 1))
+        j = int(np.argmax(sizes))
+        sz = float(sizes[j])
+        if sz >= min_px:
+            comp = lab == (j + 1)
+            cy, cx = ndimage.center_of_mass(comp)
+            ys, xs = np.where(comp)
+            xy[f] = [cx / w, cy / h]
+            xy_px[f] = [cx, cy]
+            bbox[f] = [xs.min() / w, ys.min() / h, (xs.max() + 1) / w, (ys.max() + 1) / h]
+            area[f] = sz
+            present[f] = True
+    return {
+        "xy": xy,
+        "xy_px": xy_px,
+        "area": area,
+        "bbox": bbox,
+        "present": present,
+        "detection_rate": float(present.mean()),
+    }
+
+
+def track_colors(frames, colors, min_px=120, ignore_static=False):
     """Track largest connected blob per color across frames.
+
+    When `ignore_static=True`, pixels that remain matching the target color across
+    >=90% of sampled frames (including near-start and near-end, e.g. static HUD
+    badges or background props) are masked out before blob tracking, falling back
+    to the raw color mask if fewer than 5 non-static detections remain.
 
     Returns dict color -> {
       'xy': [N, 2] normalized (x, y) in [0,1] (NaN if missing),
@@ -44,39 +82,25 @@ def track_colors(frames, colors, min_px=120):
     v = np.asarray(frames, dtype=np.float32)
     n, h, w, _ = v.shape
     st = np.ones((5, 5), dtype=bool)
+    sample_idx = np.unique(np.linspace(0, n - 1, min(24, n), dtype=int)) if (ignore_static and n >= 8) else None
     results = {}
     for color in colors:
         mask = _color_mask(v, color)
-        xy = np.full((n, 2), np.nan, dtype=np.float32)
-        xy_px = np.full((n, 2), np.nan, dtype=np.float32)
-        bbox = np.full((n, 4), np.nan, dtype=np.float32)
-        area = np.zeros(n, dtype=np.float32)
-        present = np.zeros(n, dtype=bool)
-        for f in range(n):
-            mf = ndimage.binary_opening(mask[f], structure=st)
-            lab, num = ndimage.label(mf)
-            if num == 0:
-                continue
-            sizes = ndimage.sum(mf, lab, range(1, num + 1))
-            j = int(np.argmax(sizes))
-            sz = float(sizes[j])
-            if sz >= min_px:
-                comp = lab == (j + 1)
-                cy, cx = ndimage.center_of_mass(comp)
-                ys, xs = np.where(comp)
-                xy[f] = [cx / w, cy / h]
-                xy_px[f] = [cx, cy]
-                bbox[f] = [xs.min() / w, ys.min() / h, (xs.max() + 1) / w, (ys.max() + 1) / h]
-                area[f] = sz
-                present[f] = True
-        results[color] = {
-            "xy": xy,
-            "xy_px": xy_px,
-            "area": area,
-            "bbox": bbox,
-            "present": present,
-            "detection_rate": float(present.mean()),
-        }
+        tracked = None
+        if sample_idx is not None:
+            sampled = mask[sample_idx]
+            static_mask = (
+                (sampled.mean(axis=0) >= 0.90)
+                & sampled[:2].any(axis=0)
+                & sampled[-2:].any(axis=0)
+            )
+            if static_mask.any():
+                fg_res = _track_mask(mask & (~static_mask)[None, :, :], n, h, w, min_px, st)
+                if int(fg_res["present"].sum()) >= 5:
+                    tracked = fg_res
+        if tracked is None:
+            tracked = _track_mask(mask, n, h, w, min_px, st)
+        results[color] = tracked
     return results
 
 
@@ -108,7 +132,7 @@ def eval_video_basic(frames):
 
 def eval_incline(frames, params, color="red", fps=16.0):
     """Fit acceleration s = s0 + v0*t + 0.5*a*t^2 in normalized displacement along motion axis."""
-    tr = track_colors(frames, [color])[color]
+    tr = track_colors(frames, [color], ignore_static=True)[color]
     valid = tr["present"]
     if valid.sum() < 5:
         return {"status": "no_object_detected", "detection_rate": tr["detection_rate"], "passed": False}
@@ -147,7 +171,7 @@ def eval_incline(frames, params, color="red", fps=16.0):
 
 def eval_projectile(frames, params, color="red", fps=16.0):
     """Evaluate parabolic trajectory against projectile physics GT."""
-    tr = track_colors(frames, [color])[color]
+    tr = track_colors(frames, [color], ignore_static=True)[color]
     valid = tr["present"]
     if valid.sum() < 6:
         return {"status": "no_object_detected", "detection_rate": tr["detection_rate"], "passed": False}
@@ -207,7 +231,7 @@ def eval_projectile(frames, params, color="red", fps=16.0):
 
 def eval_pendulum(frames, params, color="blue", fps=16.0):
     """Evaluate pendulum oscillation period against RK4 nonlinear pendulum GT."""
-    tr = track_colors(frames, [color])[color]
+    tr = track_colors(frames, [color], ignore_static=True)[color]
     valid = tr["present"]
     if valid.sum() < 12:
         return {"status": "no_object_detected", "detection_rate": tr["detection_rate"], "passed": False}
@@ -231,7 +255,7 @@ def eval_pendulum(frames, params, color="blue", fps=16.0):
 def eval_collision_1d(frames, params, colors=("red", "blue"), fps=16.0):
     """Evaluate 1D equal-mass elastic collision: blue starts still, contact occurs, red stops & blue moves."""
     c1, c2 = colors
-    tr = track_colors(frames, [c1, c2])
+    tr = track_colors(frames, [c1, c2], ignore_static=True)
     p1, p2 = tr[c1], tr[c2]
     both = p1["present"] & p2["present"]
     if both.sum() < 8:
@@ -285,7 +309,7 @@ def eval_collision_1d(frames, params, colors=("red", "blue"), fps=16.0):
 
 def eval_bounce(frames, params, color="green", fps=16.0):
     """Evaluate bouncing ball peaks and rebound height ratios."""
-    tr = track_colors(frames, [color])[color]
+    tr = track_colors(frames, [color], ignore_static=True)[color]
     valid = tr["present"]
     if valid.sum() < 12:
         return {"status": "no_object_detected", "detection_rate": tr["detection_rate"], "passed": False}
@@ -379,7 +403,7 @@ def eval_count_order_timing(frames, colors, expected_onsets_s, fps=16.0, abs_tol
 def eval_waypoint_path(frames, spec, fps=16.0, rmse_tol_px=25.0):
     """Evaluate C4_02: straight line waypoint1->waypoint2 then clockwise circle."""
     color = spec["color"]
-    tr = track_colors(frames, [color])[color]
+    tr = track_colors(frames, [color], ignore_static=True)[color]
     if tr["detection_rate"] < 0.7:
         return {"status": "object_missing", "detection_rate": tr["detection_rate"], "passed": False}
     n, h, w, _ = frames.shape

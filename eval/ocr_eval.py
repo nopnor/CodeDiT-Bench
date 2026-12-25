@@ -12,12 +12,57 @@ _BACKEND = None
 _READER = None
 
 
+_UNICODE_NORM_TABLE = str.maketrans({
+    "₀": "0", "₁": "1", "₂": "2", "₃": "3", "₄": "4",
+    "₅": "5", "₆": "6", "₇": "7", "₈": "8", "₉": "9",
+    "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4",
+    "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9",
+    "₋": "-", "₊": "+", "−": "-", "–": "-", "—": "-",
+    "×": "x", "÷": "/", "·": "*", "•": "*",
+})
+_GREEK_AND_UNIT_MAP = (
+    ("°", " deg "),
+    ("θ", "theta"),
+    ("δ", "delta"),
+    ("Δ", "delta"),
+    ("α", "alpha"),
+    ("β", "beta"),
+    ("γ", "gamma"),
+    ("λ", "lambda"),
+    ("μ", "mu"),
+    ("π", "pi"),
+    ("σ", "sigma"),
+    ("ω", "omega"),
+    ("Ω", "omega"),
+    ("φ", "phi"),
+    ("ϕ", "phi"),
+)
+
+
 def _norm_text(s):
-    txt = re.sub(r"\s+", " ", str(s).strip().lower())
+    txt = str(s).translate(_UNICODE_NORM_TABLE)
+    for src, dst in _GREEK_AND_UNIT_MAP:
+        if src in txt:
+            txt = txt.replace(src, dst)
+    txt = re.sub(r"\s+", " ", txt.strip().lower())
     # OCR engines routinely omit spaces around math/delimiter symbols and between value+unit
     txt = re.sub(r"\s*([=|:+\-*/(),])\s*", r"\1", txt)
     txt = re.sub(r"(\d)\s+([a-z]+)\b", r"\1\2", txt)
     return txt
+
+
+def _match_cer(t_clean, c_norm):
+    """Compare normalized target and OCR candidate, tolerating OCR space/underscore omission."""
+    c_std = 0.0 if t_clean in c_norm else _cer(t_clean, c_norm)
+    if c_std == 0.0:
+        return 0.0
+    t_ns = re.sub(r"[\s_]+", "", t_clean)
+    c_ns = re.sub(r"[\s_]+", "", c_norm)
+    if not t_ns or not c_ns:
+        return c_std
+    if t_ns == c_ns or (len(t_ns) >= 4 and t_ns in c_ns):
+        return 0.0
+    return min(c_std, _cer(t_ns, c_ns))
 
 
 def _cer(ref, hyp):
@@ -124,7 +169,7 @@ def eval_text_targets(frames, target_strings, cer_max=0.05, n_sample_frames=8):
                 c_norm = _norm_text(cand)
                 if not c_norm:
                     continue
-                c_val = 0.0 if t_clean in c_norm else _cer(t_clean, c_norm)
+                c_val = _match_cer(t_clean, c_norm)
                 if c_val < best_cer:
                     best_cer = c_val
                     best_match = cand
@@ -194,7 +239,7 @@ def eval_text_order(frames, events, cer_max=0.08, n_sample_frames=12):
                 c_norm = _norm_text(cand)
                 if not c_norm:
                     continue
-                c_val = 0.0 if ev_clean in c_norm else _cer(ev_clean, c_norm)
+                c_val = _match_cer(ev_clean, c_norm)
                 if c_val < best_in_frame:
                     best_in_frame = c_val
                     match_in_frame = cand
